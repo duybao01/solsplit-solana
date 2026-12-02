@@ -24,6 +24,19 @@ Splitting dinner, group Airbnb trips, or cross-border freelance bills across fri
 
 ---
 
+## Live Screenshots
+
+### 1. Multi-Currency Bill Split (`1,200,000 VND ÷ 4 = 11.55 USDC / person`) + Pure-SVG Solana Pay QR & Fee Savings
+![SolSplit VND to USDC QR](screenshots/01-solsplit-vnd-qr.png)
+
+### 2. Group Travel Split (`$640 USD + 5% tip ÷ 4` in Native `SOL`)
+![SolSplit USD to SOL](screenshots/02-solsplit-usd-sol.png)
+
+### 3. Cross-Border Freelance Invoice (`€250 EUR` settled in `JUP` via Solana Pay & Blinks)
+![SolSplit EUR to JUP](screenshots/03-solsplit-eur-jup.png)
+
+---
+
 ## How CoinGecko API Is Used
 
 *Live crypto and fiat conversion data provided by [CoinGecko](https://www.coingecko.com).*
