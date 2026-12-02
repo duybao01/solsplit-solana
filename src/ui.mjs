@@ -366,7 +366,22 @@ $("btn-simplify").addEventListener("click", async () => {
   if (d.error) { $("grp-out").textContent = d.error; return; }
   $("grp-out").innerHTML =
     "<div style='margin-bottom:6px'><b>Fair Share:</b> " + d.fairShareFiat.toLocaleString("en-US") + " " + esc(d.currency) + " each · <b>Only " + d.transfers.length + " transfers needed</b> (saved " + d.transfersSavedVsNaive + " redundant transfers!)</div>" +
-    d.transfers.map((t) => '<div class="tx-row"><span><b>' + esc(t.from) + '</b> → <b>' + esc(t.to) + '</b></span><span class="ok-pill">' + t.amountFiat.toLocaleString("en-US") + ' ' + esc(t.currency) + '</span></div>').join("");
+    d.transfers.map((t) =>
+      '<div class="tx-row"><span><b>' + esc(t.from) + '</b> → <b>' + esc(t.to) + '</b></span><span class="ok-pill">' + t.amountFiat.toLocaleString("en-US") + ' ' + esc(t.currency) + '</span>' +
+      '<button class="preset" style="padding:4px 9px;font-size:11px" data-load-leg=\'' + JSON.stringify({ title: t.from + " -> " + t.to + " (Group Settle)", cur: t.currency, total: t.amountFiat }) + '\'>Load QR &amp; Blink</button></div>'
+    ).join("");
+  $("grp-out").querySelectorAll("button[data-load-leg]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const leg = JSON.parse(btn.getAttribute("data-load-leg"));
+      $("f-title").value = leg.title;
+      $("f-cur").value = leg.cur;
+      $("f-total").value = leg.total;
+      $("f-tip").value = 0;
+      $("f-people").value = 1;
+      updateSplit();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  });
 });
 
 $("btn-calc").addEventListener("click", updateSplit);
