@@ -1,0 +1,23 @@
+{
+  "name": "solsplit-solana",
+  "version": "1.0.0",
+  "description": "Zero-jargon global bill split, multi-currency Solana Pay QR & Solana Blinks consumer companion powered by live CoinGecko API.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.4.4"
+  },
+  "keywords": [
+    "solana",
+    "solana-pay",
+    "blinks",
+    "coingecko",
+    "consumer-app",
+    "bill-split"
+  ],
+  "license": "MIT"
+}
