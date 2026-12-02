@@ -4,8 +4,8 @@
  * spec-compliant Solana Actions / Blinks v2.1.3 (/api/actions/pay), and Mainnet receipt checker.
  */
 
-import { COINGECKO_ATTRIBUTION, SUPPORTED_CURRENCIES, SUPPORTED_TOKENS, getLiveMultiCurrencyRates } from "./rates.mjs";
-import { computeBillSplit } from "./split-engine.mjs";
+import { COINGECKO_ATTRIBUTION, SUPPORTED_CURRENCIES, SUPPORTED_TOKENS, getLiveMultiCurrencyRates, getToken7dFxHistory } from "./rates.mjs";
+import { computeBillSplit, simplifyGroupDebts } from "./split-engine.mjs";
 import { buildLiveSplitBlinkTx, checkRecentPayments, isValidSolanaAddress } from "./solana-pay.mjs";
 import { renderSolSplitHtml } from "./ui.mjs";
 
@@ -53,11 +53,27 @@ export default {
         return json({
           ok: true,
           service: "solsplit-solana",
+          version: "2.0.0",
           currencies: Object.keys(SUPPORTED_CURRENCIES),
           tokens: Object.keys(SUPPORTED_TOKENS),
+          features: ["coingecko-multicurrency-fx", "coingecko-7d-volatility-shield", "group-debt-simplifier", "solana-pay-qr", "solana-blinks-v2.1.3", "phantom-wallet-connect"],
           attribution: COINGECKO_ATTRIBUTION,
           ts: new Date().toISOString(),
         });
+      }
+
+      if (path === "/api/fx-history" && request.method === "GET") {
+        const tokCode = String(url.searchParams.get("token") || "SOL").toUpperCase();
+        const coinId = SUPPORTED_TOKENS[tokCode]?.coingeckoId || String(url.searchParams.get("coin") || "solana");
+        const vs = String(url.searchParams.get("cur") || "USD").toLowerCase();
+        return json(await getToken7dFxHistory(coinId, vs, env));
+      }
+
+      if (path === "/api/simplify-group" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const res = simplifyGroupDebts(body?.entries || [], body?.currency || "USD");
+        if (res.error) return json(res, 400);
+        return json({ ...res, attribution: COINGECKO_ATTRIBUTION });
       }
 
       if (path === "/actions.json") {

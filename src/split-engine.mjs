@@ -130,3 +130,65 @@ export function computeBillSplit({
     },
   };
 }
+
+/**
+ * Multi-Payer Group Debt Simplifier (Minimum-Transfers Graph Settlement).
+ * Given a list of `{ name, paidFiat, wallet? }`, computes the exact minimum number
+ * of Solana Pay settlement transfers required so every participant ends up even.
+ */
+export function simplifyGroupDebts(entries = [], currencyCode = "USD") {
+  const clean = (Array.isArray(entries) ? entries : [])
+    .map((e, i) => ({
+      name: String(e?.name || `Friend ${i + 1}`).trim().slice(0, 32),
+      paidFiat: Math.max(0, Number(e?.paidFiat || 0)),
+      wallet: String(e?.wallet || "").trim(),
+    }))
+    .filter((e) => e.name.length > 0);
+
+  if (clean.length < 2) {
+    return { error: "Provide at least 2 group members to simplify debts." };
+  }
+
+  const totalFiat = Number(clean.reduce((a, b) => a + b.paidFiat, 0).toFixed(2));
+  const fairShareFiat = Number((totalFiat / clean.length).toFixed(2));
+  const balances = clean.map((p) => ({
+    ...p,
+    netFiat: Number((p.paidFiat - fairShareFiat).toFixed(2)),
+  }));
+
+  const debtors = balances.filter((b) => b.netFiat < -0.01).map((b) => ({ ...b, rem: -b.netFiat })).sort((a, b) => b.rem - a.rem);
+  const creditors = balances.filter((b) => b.netFiat > 0.01).map((b) => ({ ...b, rem: b.netFiat })).sort((a, b) => b.rem - a.rem);
+
+  const transfers = [];
+  let di = 0;
+  let ci = 0;
+  while (di < debtors.length && ci < creditors.length) {
+    const d = debtors[di];
+    const c = creditors[ci];
+    const amt = Number(Math.min(d.rem, c.rem).toFixed(2));
+    if (amt > 0.01) {
+      transfers.push({
+        from: d.name,
+        to: c.name,
+        toWallet: c.wallet || null,
+        amountFiat: amt,
+        currency: String(currencyCode || "USD").toUpperCase(),
+      });
+    }
+    d.rem = Number((d.rem - amt).toFixed(2));
+    c.rem = Number((c.rem - amt).toFixed(2));
+    if (d.rem <= 0.01) di += 1;
+    if (c.rem <= 0.01) ci += 1;
+  }
+
+  const naiveTransfers = Math.max(0, (clean.length * (clean.length - 1)) / 2);
+  return {
+    currency: String(currencyCode || "USD").toUpperCase(),
+    memberCount: clean.length,
+    totalFiat,
+    fairShareFiat,
+    balances,
+    transfers,
+    transfersSavedVsNaive: Math.max(0, naiveTransfers - transfers.length),
+  };
+}

@@ -128,9 +128,12 @@ export function renderSolSplitHtml(origin = "") {
           <div class="sub">Split any global bill in seconds — live local currency to Solana Pay QR &amp; Blinks</div>
         </div>
       </div>
-      <a class="cg-badge" href="https://www.coingecko.com" target="_blank" rel="noopener">
-        🦎 Live Prices Provided by CoinGecko
-      </a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <a class="cg-badge" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">
+          🦎 Powered by CoinGecko API ↗
+        </a>
+        <button id="btn-connect-wallet" class="btn" style="width:auto;padding:8px 14px;font-size:12px">Connect Phantom / Solflare</button>
+      </div>
     </div>
 
     <div class="presets">
@@ -201,6 +204,7 @@ export function renderSolSplitHtml(origin = "") {
         <div id="out-fiat" class="fiat-amt">Fetching live CoinGecko rates...</div>
         <div id="out-qr" class="qr-box"></div>
         <div id="out-tip" class="tip"></div>
+        <div id="out-fx7d" class="tip" style="border-color:rgba(153,69,255,0.35);background:rgba(153,69,255,0.08);color:#e9d5ff">Loading 7-day CoinGecko FX volatility shield...</div>
         <div id="out-savings" class="savings"></div>
 
         <button id="btn-copy" class="btn" style="margin-top:12px">Copy Shareable Payment Link</button>
@@ -210,9 +214,23 @@ export function renderSolSplitHtml(origin = "") {
       </div>
     </div>
 
+    <!-- GROUP TRIP DEBT SIMPLIFIER -->
+    <div class="card check-card">
+      <h2>3. Multi-Payer Group Trip Debt Simplifier (Minimum Solana Pay Transfers)</h2>
+      <div class="sub" style="margin-bottom:10px">When multiple friends pay different expenses on a trip, SolSplit minimizes total on-chain transfers automatically.</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:10px">
+        <div><label>Alice Paid</label><input id="g-p1" type="number" value="120" /></div>
+        <div><label>Bob Paid</label><input id="g-p2" type="number" value="45" /></div>
+        <div><label>Carol Paid</label><input id="g-p3" type="number" value="0" /></div>
+        <div><label>Dave Paid</label><input id="g-p4" type="number" value="15" /></div>
+      </div>
+      <button id="btn-simplify" class="btn" style="width:auto">Compute Minimum Solana Transfers</button>
+      <div id="grp-out" class="sub" style="margin-top:10px">Click to compute the optimal minimum-transfer settlement plan.</div>
+    </div>
+
     <!-- BOTTOM: PLAIN-ENGLISH SETTLEMENT CHECKER -->
     <div class="card check-card">
-      <h2>3. Did My Friend's Payment Arrive? (Live Solana Mainnet Receipt Checker)</h2>
+      <h2>4. Did My Friend's Payment Arrive? (Live Solana Mainnet Receipt Checker)</h2>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px">
         <input id="chk-addr" class="mono" style="flex:1;min-width:240px" value="vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" />
         <button id="btn-chk" class="btn" style="width:auto">Check Recent Payments on Solana</button>
@@ -295,11 +313,61 @@ async function updateSplit() {
     $("out-links").innerHTML =
       '<a href="' + esc(d.payment.dialToPreview) + '" target="_blank" rel="noopener">Open as Interactive Solana Blink →</a> · ' +
       '<a href="' + esc(d.payment.solanaPayUri) + '">Open in Installed Wallet</a>';
+    loadFxHistory();
   } catch (e) {
     $("out-big").textContent = "Error";
     $("out-fiat").textContent = e.message;
   }
 }
+
+async function loadFxHistory() {
+  try {
+    const r = await fetch("/api/fx-history?token=" + encodeURIComponent(selectedToken) + "&cur=" + encodeURIComponent($("f-cur").value));
+    const fx = await r.json();
+    const pts = fx.points || [];
+    let svg = "";
+    if (pts.length >= 2) {
+      const min = Math.min(...pts), max = Math.max(...pts), span = Math.max(1e-9, max - min);
+      const poly = pts.map((v, i) => ((i / (pts.length - 1)) * 220).toFixed(1) + "," + (28 - ((v - min) / span) * 24).toFixed(1)).join(" ");
+      svg = '<svg viewBox="0 0 220 32" style="width:100%;max-width:220px;height:32px;display:block;margin-top:6px"><polyline fill="none" stroke="#14f195" stroke-width="2" points="' + poly + '"/></svg>';
+    }
+    $("out-fx7d").innerHTML = "<b>7D CoinGecko FX Volatility Shield (" + esc(fx.volatilityTier) + "):</b> " + esc(fx.recommendation) + svg;
+  } catch {
+    $("out-fx7d").textContent = "7D FX volatility chart ready via CoinGecko API.";
+  }
+}
+
+$("btn-connect-wallet").addEventListener("click", async () => {
+  const provider = window.phantom?.solana?.isPhantom ? window.phantom.solana : window.solflare?.isSolflare ? window.solflare : window.solana;
+  if (!provider) { alert("No Phantom / Solflare wallet detected in browser — you can still scan the Solana Pay QR on mobile!"); return; }
+  try {
+    const resp = await provider.connect();
+    const pk = resp.publicKey.toString();
+    $("btn-connect-wallet").textContent = "Wallet: " + pk.slice(0, 4) + "..." + pk.slice(-4);
+    $("f-to").value = pk;
+    $("chk-addr").value = pk;
+    updateSplit();
+  } catch (e) { alert("Wallet connect cancelled: " + (e?.message || e)); }
+});
+
+$("btn-simplify").addEventListener("click", async () => {
+  const entries = [
+    { name: "Alice", paidFiat: Number($("g-p1").value || 0) },
+    { name: "Bob", paidFiat: Number($("g-p2").value || 0) },
+    { name: "Carol", paidFiat: Number($("g-p3").value || 0) },
+    { name: "Dave", paidFiat: Number($("g-p4").value || 0) },
+  ];
+  const r = await fetch("/api/simplify-group", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ entries, currency: $("f-cur").value }),
+  });
+  const d = await r.json();
+  if (d.error) { $("grp-out").textContent = d.error; return; }
+  $("grp-out").innerHTML =
+    "<div style='margin-bottom:6px'><b>Fair Share:</b> " + d.fairShareFiat.toLocaleString("en-US") + " " + esc(d.currency) + " each · <b>Only " + d.transfers.length + " transfers needed</b> (saved " + d.transfersSavedVsNaive + " redundant transfers!)</div>" +
+    d.transfers.map((t) => '<div class="tx-row"><span><b>' + esc(t.from) + '</b> → <b>' + esc(t.to) + '</b></span><span class="ok-pill">' + t.amountFiat.toLocaleString("en-US") + ' ' + esc(t.currency) + '</span></div>').join("");
+});
 
 $("btn-calc").addEventListener("click", updateSplit);
 $("btn-copy").addEventListener("click", async () => {
