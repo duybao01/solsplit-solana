@@ -417,16 +417,17 @@ $("btn-simplify").addEventListener("click", async () => {
   if (d.error) { $("grp-out").textContent = d.error; return; }
   $("grp-out").innerHTML =
     "<div style='margin-bottom:6px'><b>Fair Share:</b> " + d.fairShareFiat.toLocaleString("en-US") + " " + esc(d.currency) + " each · <b>Only " + d.transfers.length + " transfers needed</b> (saved " + d.transfersSavedVsNaive + " redundant transfers!)</div>" +
-    d.transfers.map((t) =>
+    d.transfers.map((t, idx) =>
       '<div class="tx-row"><span><b>' + esc(t.from) + '</b> → <b>' + esc(t.to) + '</b></span><span class="ok-pill">' + t.amountFiat.toLocaleString("en-US") + ' ' + esc(t.currency) + '</span>' +
-      '<button class="preset" style="padding:4px 9px;font-size:11px" data-load-leg=\'' + JSON.stringify({ title: t.from + " -> " + t.to + " (Group Settle)", cur: t.currency, total: t.amountFiat }) + '\'>Load QR &amp; Blink</button></div>'
+      '<button class="preset" style="padding:4px 9px;font-size:11px" data-leg-idx="' + idx + '">Load QR &amp; Blink</button></div>'
     ).join("");
-  $("grp-out").querySelectorAll("button[data-load-leg]").forEach((btn) => {
+  $("grp-out").querySelectorAll("button[data-leg-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const leg = JSON.parse(btn.getAttribute("data-load-leg"));
-      $("f-title").value = leg.title;
-      $("f-cur").value = leg.cur;
-      $("f-total").value = leg.total;
+      const t = d.transfers[Number(btn.getAttribute("data-leg-idx"))];
+      if (!t) return;
+      $("f-title").value = t.from + " -> " + t.to + " (Group Settle)";
+      $("f-cur").value = t.currency;
+      $("f-total").value = t.amountFiat;
       $("f-tip").value = 0;
       $("f-people").value = 1;
       updateSplit();
