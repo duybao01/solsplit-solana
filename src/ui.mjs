@@ -290,7 +290,7 @@ if (qs.get("bill")) {
     if (b.tok) selectedToken = String(b.tok).toUpperCase();
     if (b.to) { $("f-to").value = b.to; $("chk-addr").value = b.to; }
     $("invite-banner").style.display = "flex";
-    $("invite-text").innerHTML = "<strong>Shared Bill Invite:</strong> \"" + esc(b.t || "Group Bill") + "\" · Split across <b>" + esc(b.n || 1) + "</b> people — scan the QR below to pay your exact share instantly!";
+    $("invite-text").innerHTML = "<strong>Shared Bill Invite:</strong> &ldquo;" + esc(b.t || "Group Bill") + "&rdquo; · Split across <b>" + esc(b.n || 1) + "</b> people — scan the QR below to pay your exact share instantly!";
   } catch {}
 }
 if (qs.get("title")) $("f-title").value = qs.get("title");
