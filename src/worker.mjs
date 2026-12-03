@@ -53,10 +53,10 @@ export default {
         return json({
           ok: true,
           service: "solsplit-solana",
-          version: "3.0.0",
+          version: "6.0.0",
           currencies: Object.keys(SUPPORTED_CURRENCIES),
           tokens: Object.keys(SUPPORTED_TOKENS),
-          features: ["coingecko-multicurrency-fx", "coingecko-7d-volatility-shield", "group-debt-simplifier-1click-qr", "solana-pay-qr", "solana-blinks-v2.1.3", "phantom-wallet-connect"],
+          features: ["coingecko-multicurrency-fx", "coingecko-7d-volatility-shield", "compact-base64-shareable-bill-links", "group-debt-simplifier-1click-qr", "solana-pay-qr", "solana-blinks-v2.1.3", "phantom-wallet-connect"],
           attribution: COINGECKO_ATTRIBUTION,
           ts: new Date().toISOString(),
         });

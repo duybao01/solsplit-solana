@@ -10,108 +10,129 @@ export function renderSolSplitHtml(origin = "") {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SolSplit — Split Any Global Bill in Seconds with CoinGecko &amp; Solana Pay</title>
+  <title>SolSplit v6.0 APEX — Split Any Global Bill in Seconds with CoinGecko FX &amp; Solana Pay</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --card: #111a2e;
-      --soft: #17233d;
-      --border: #233252;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --mint: #14f195;
-      --cg: #8dc63f;
-      --purple: #9945ff;
-      --sky: #38bdf8;
+      --bg: #fdfaf5;
+      --card: #ffffff;
+      --soft: #f5f0e8;
+      --border: #e6dfd5;
+      --text: #18181b;
+      --muted: #64748b;
+      --mint: #0d9488;
+      --coral: #f97316;
+      --cg: #4d7c0f;
+      --purple: #7c3aed;
+      --sky: #0284c7;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at 80% 0%, #162447 0%, var(--bg) 55%);
+      background:
+        radial-gradient(circle at 88% 0%, rgba(249,115,22,0.09) 0%, transparent 40%),
+        radial-gradient(circle at 12% 10%, rgba(13,148,136,0.09) 0%, transparent 42%),
+        var(--bg);
       color: var(--text);
       line-height: 1.5;
+      font-variant-numeric: tabular-nums;
     }
-    a { color: var(--sky); text-decoration: none; }
+    a { color: var(--mint); text-decoration: none; font-weight: 700; }
     a:hover { text-decoration: underline; }
     .wrap { max-width: 1080px; margin: 0 auto; padding: 22px 16px 56px; }
     .nav {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
-      margin-bottom: 20px;
+      margin-bottom: 18px; background: #ffffff; border: 1px solid var(--border);
+      border-radius: 20px; padding: 14px 18px; box-shadow: 0 4px 16px rgba(24,24,27,0.04);
     }
     .brand { display: flex; align-items: center; gap: 12px; }
     .mark {
       width: 44px; height: 44px; border-radius: 14px;
-      background: linear-gradient(135deg, #14f195 0%, #8dc63f 55%, #9945ff 100%);
-      display: grid; place-items: center; font-weight: 900; color: #05110a; font-size: 18px;
+      background: linear-gradient(135deg, #0d9488 0%, #f97316 100%);
+      display: grid; place-items: center; font-weight: 900; color: #ffffff; font-size: 18px;
+      box-shadow: 0 6px 16px rgba(13,148,136,0.22);
     }
-    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    h1 { margin: 0; font-size: 21px; letter-spacing: -0.025em; color: #18181b; display: flex; align-items: center; gap: 8px; }
     .sub { color: var(--muted); font-size: 13px; }
     .cg-badge {
       display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
-      background: rgba(141,198,63,0.12); border: 1px solid rgba(141,198,63,0.45);
-      color: #c9f78d; font-size: 12px; font-weight: 700;
+      background: #f7fee7; border: 1px solid #bef264;
+      color: #365314; font-size: 12px; font-weight: 700;
     }
-    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .invite-banner {
+      display: none; background: linear-gradient(135deg, #0f766e, #0d9488); color: #ffffff;
+      border-radius: 16px; padding: 14px 18px; margin-bottom: 16px;
+      justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      box-shadow: 0 8px 20px rgba(13,148,136,0.22);
+    }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
     .preset {
-      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      background: #ffffff; border: 1px solid var(--border); color: #27272a;
       border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(24,24,27,0.03);
     }
-    .preset:hover { border-color: var(--mint); background: var(--soft); }
-    .layout { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start; }
+    .preset:hover { border-color: var(--mint); background: #f0fdfa; color: #0f766e; }
+    .layout { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 18px; align-items: start; }
     @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
-      box-shadow: 0 14px 36px rgba(0,0,0,0.28);
+      background: var(--card); border: 1px solid var(--border); border-radius: 22px; padding: 22px;
+      box-shadow: 0 10px 28px rgba(24,24,27,0.05);
     }
-    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .card h2 { margin: 0 0 14px; font-size: 16px; color: #18181b; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .field { margin-bottom: 12px; }
-    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: #52525b; margin-bottom: 5px; }
     input, select {
-      width: 100%; background: #0a1122; color: var(--text); border: 1px solid #2b3c60;
-      border-radius: 11px; padding: 10px 12px; font-size: 14px; outline: none;
+      width: 100%; background: #faf8f5; color: var(--text); border: 1px solid #d6cfc4;
+      border-radius: 12px; padding: 10px 12px; font-size: 14px; outline: none;
     }
-    input:focus, select:focus { border-color: var(--mint); }
+    input:focus, select:focus { border-color: var(--mint); background: #ffffff; box-shadow: 0 0 0 3px rgba(13,148,136,0.12); }
     .token-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
     .tok {
-      background: #0b1326; border: 1px solid var(--border); color: var(--text);
-      border-radius: 11px; padding: 9px 8px; text-align: center; cursor: pointer; font-weight: 700; font-size: 13px;
+      background: #faf8f5; border: 1px solid var(--border); color: #27272a;
+      border-radius: 12px; padding: 9px 8px; text-align: center; cursor: pointer; font-weight: 700; font-size: 13px;
     }
     .tok small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
-    .tok.active { border-color: var(--mint); background: rgba(20,241,149,0.12); color: #fff; }
+    .tok.active { border-color: var(--mint); background: #f0fdfa; color: #0f766e; box-shadow: 0 0 0 2px rgba(13,148,136,0.15); }
     .btn {
-      width: 100%; border: 0; border-radius: 12px; padding: 12px 16px; font-weight: 800; font-size: 14px;
-      cursor: pointer; background: linear-gradient(135deg, #14f195, #38bdf8); color: #041214;
+      width: 100%; border: 0; border-radius: 13px; padding: 12px 16px; font-weight: 800; font-size: 14px;
+      cursor: pointer; background: linear-gradient(135deg, #0d9488, #0f766e); color: #ffffff;
+      box-shadow: 0 4px 14px rgba(13,148,136,0.22);
+    }
+    .btn:hover { filter: brightness(1.06); }
+    .btn.coral {
+      background: linear-gradient(135deg, #f97316, #ea580c); color: #ffffff;
+      box-shadow: 0 4px 14px rgba(249,115,22,0.24);
     }
     .btn.sec {
-      background: var(--soft); color: var(--text); border: 1px solid #2f436d; margin-top: 8px;
+      background: #f5f0e8; color: #27272a; border: 1px solid #d6cfc4; margin-top: 8px; box-shadow: none;
     }
     .qr-box {
-      background: #ffffff; border-radius: 16px; padding: 14px; width: 220px; height: 220px;
+      background: #ffffff; border: 2px solid #e6dfd5; border-radius: 18px; padding: 14px; width: 224px; height: 224px;
       margin: 14px auto; display: grid; place-items: center;
+      box-shadow: 0 6px 18px rgba(24,24,27,0.06);
     }
     .qr-box svg { width: 100%; height: 100%; display: block; }
-    .big-amt { text-align: center; font-size: 28px; font-weight: 900; color: var(--mint); letter-spacing: -0.02em; }
-    .fiat-amt { text-align: center; font-size: 14px; color: var(--muted); margin-top: 2px; }
+    .big-amt { text-align: center; font-size: 28px; font-weight: 900; color: #0f766e; letter-spacing: -0.025em; }
+    .fiat-amt { text-align: center; font-size: 14px; color: #52525b; margin-top: 2px; font-weight: 600; }
     .savings {
-      margin-top: 14px; padding: 12px; border-radius: 12px;
-      background: rgba(20,241,149,0.08); border: 1px solid rgba(20,241,149,0.35);
+      margin-top: 12px; padding: 12px 14px; border-radius: 14px;
+      background: #f0fdfa; border: 1px solid #99f6e4; color: #115e59;
       font-size: 13px;
     }
     .tip {
-      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
-      background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3);
-      font-size: 12px; color: #bae6fd;
+      margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+      background: #fff7ed; border: 1px solid #fed7aa;
+      font-size: 12.5px; color: #9a3412;
     }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
     .check-card { margin-top: 18px; }
     .tx-row {
       display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+      padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px;
     }
-    .ok-pill { background: rgba(20,241,149,0.16); color: #4ade80; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
-    pre { background: #070d1a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 12px; overflow-x: auto; max-height: 220px; }
+    .ok-pill { background: #ccfbf1; color: #0f766e; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    pre { background: #18181b; color: #e4e4e7; border: 1px solid #27272a; border-radius: 12px; padding: 12px; font-size: 12px; overflow-x: auto; max-height: 220px; }
     .footer {
       margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border);
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted);
@@ -124,16 +145,21 @@ export function renderSolSplitHtml(origin = "") {
       <div class="brand">
         <div class="mark">S÷</div>
         <div>
-          <h1>SolSplit</h1>
-          <div class="sub">Split any global bill in seconds — live local currency to Solana Pay QR &amp; Blinks</div>
+          <h1>SolSplit <span class="ok-pill">v6.0 APEX</span></h1>
+          <div class="sub">Split any global bill in seconds — live CoinGecko multi-currency FX to Solana Pay QR &amp; Shareable Bill Links</div>
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <a class="cg-badge" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">
-          🦎 Powered by CoinGecko API ↗
+          🦎 Powered by CoinGecko Pro API ↗
         </a>
-        <button id="btn-connect-wallet" class="btn" style="width:auto;padding:8px 14px;font-size:12px">Connect Phantom / Solflare</button>
+        <button id="btn-connect-wallet" class="btn coral" style="width:auto;padding:8px 14px;font-size:12.5px">Connect Phantom / Solflare</button>
       </div>
+    </div>
+
+    <div id="invite-banner" class="invite-banner">
+      <div id="invite-text"></div>
+      <span style="background:rgba(255,255,255,0.2);padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700">Live CoinGecko FX · Zero Bank Fee</span>
     </div>
 
     <div class="presets">
@@ -204,10 +230,10 @@ export function renderSolSplitHtml(origin = "") {
         <div id="out-fiat" class="fiat-amt">Fetching live CoinGecko rates...</div>
         <div id="out-qr" class="qr-box"></div>
         <div id="out-tip" class="tip"></div>
-        <div id="out-fx7d" class="tip" style="border-color:rgba(153,69,255,0.35);background:rgba(153,69,255,0.08);color:#e9d5ff">Loading 7-day CoinGecko FX volatility shield...</div>
+        <div id="out-fx7d" class="tip" style="border-color:#d8b4fe;background:#faf5ff;color:#6b21a8">Loading 7-day CoinGecko FX volatility shield...</div>
         <div id="out-savings" class="savings"></div>
 
-        <button id="btn-copy" class="btn" style="margin-top:12px">Copy Shareable Payment Link</button>
+        <button id="btn-copy" class="btn coral" style="margin-top:12px">Copy Compact Shareable Bill Link (?bill=…)</button>
         <button id="btn-blink" class="btn sec">Simulate Solana Mainnet Blink TX (Zero Gas)</button>
         <div id="out-links" style="margin-top:10px;text-align:center;font-size:12px"></div>
         <div id="out-sim" style="margin-top:10px"></div>
@@ -250,8 +276,23 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 let selectedToken = "USDC";
 let latestShareUrl = "${safeOrigin}";
 
-// Hydrate from URL query params when someone opens a shared SolSplit link!
+// Hydrate from compact ?bill=<base64> OR standard query params when a friend opens a shared SolSplit link!
 const qs = new URLSearchParams(location.search);
+if (qs.get("bill")) {
+  try {
+    const raw = qs.get("bill").replace(/-/g, "+").replace(/_/g, "/");
+    const b = JSON.parse(decodeURIComponent(escape(atob(raw))));
+    if (b.t) $("f-title").value = b.t;
+    if (b.c) $("f-cur").value = String(b.c).toUpperCase();
+    if (b.a) $("f-total").value = b.a;
+    if (b.tip != null) $("f-tip").value = b.tip;
+    if (b.n) $("f-people").value = b.n;
+    if (b.tok) selectedToken = String(b.tok).toUpperCase();
+    if (b.to) { $("f-to").value = b.to; $("chk-addr").value = b.to; }
+    $("invite-banner").style.display = "flex";
+    $("invite-text").innerHTML = "<strong>Shared Bill Invite:</strong> \"" + esc(b.t || "Group Bill") + "\" · Split across <b>" + esc(b.n || 1) + "</b> people — scan the QR below to pay your exact share instantly!";
+  } catch {}
+}
 if (qs.get("title")) $("f-title").value = qs.get("title");
 if (qs.get("cur")) $("f-cur").value = qs.get("cur").toUpperCase();
 if (qs.get("total")) $("f-total").value = qs.get("total");
@@ -298,7 +339,17 @@ async function updateSplit() {
     const r = await fetch("/api/split?" + params.toString());
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    latestShareUrl = d.payment.shareUrl;
+    const billPayload = {
+      t: $("f-title").value.trim() || "Bill Split",
+      c: $("f-cur").value,
+      a: Number($("f-total").value || 100),
+      tip: Number($("f-tip").value || 0),
+      n: Number($("f-people").value || 1),
+      tok: selectedToken,
+      to: $("f-to").value.trim(),
+    };
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(billPayload)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    latestShareUrl = (location.origin || "${safeOrigin}") + "/?bill=" + b64;
     $("out-big").textContent = d.split.perPersonToken.toLocaleString("en-US") + " " + d.token.symbol + " / person";
     $("out-fiat").textContent =
       d.currency.symbol + d.split.perPersonFiat.toLocaleString("en-US") + " " + d.currency.code +
