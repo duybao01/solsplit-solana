@@ -1,18 +1,18 @@
-# SolSplit v4.0
+# SolSplit v6.0 APEX
 
-> **Zero-Jargon Global Bill Split, CoinGecko 7D FX Volatility Shield, Multi-Payer Debt Simplifier & Solana Pay QR + Blinks Companion**
-> Built from scratch on **December 2, 2026** for **Long Tail: A CoinGecko API Hackathon on Solana (Track: Consumer Apps)**.
+> **Zero-Jargon Global Bill Split — Compact Shareable `?bill=` Base64 Invite Links, Live CoinGecko Pro 7D FX Volatility Shield, Multi-Payer Debt Simplifier & Solana Pay QR + Blinks**
+> Built for **Long Tail: A CoinGecko API Hackathon on Solana (Track: Consumer Apps)**.
 
 [![SolSplit CI](https://github.com/duybao01/solsplit-solana/actions/workflows/ci.yml/badge.svg)](https://github.com/duybao01/solsplit-solana/actions/workflows/ci.yml)
-[![Live Consumer App](https://img.shields.io/badge/Live_App-SolSplit_on_Cloudflare-14F195)](https://solsplit-solana.tranduybaocloud2026.workers.dev)
+[![Live Consumer App](https://img.shields.io/badge/Live_App-SolSplit_on_Cloudflare-0d9488)](https://solsplit-solana.tranduybaocloud2026.workers.dev)
 [![Try Solana Blink](https://img.shields.io/badge/Solana_Blink-dial.to_Preview-9945FF)](https://dial.to/?action=solana-action:https%3A%2F%2Fsolsplit-solana.tranduybaocloud2026.workers.dev%2Fapi%2Factions%2Fpay)
-[![Demo Video](https://img.shields.io/badge/Video_Demo-YouTube_1080p_(1:45)-FF0000?logo=youtube)](https://youtu.be/YoKJlNrI-Mc)
-[![Solana Pay & Blinks](https://img.shields.io/badge/Solana_Pay_+_Blinks-v2.1.3_Mainnet_Verified-9945FF)](https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json)
-
-![SolSplit v4.0 — Global Bill Split, 7D FX Volatility Shield & Group Debt Simplifier](screenshots/solsplit-v4-dashboard.png)
+[![Demo Video](https://img.shields.io/badge/Video_Demo-YouTube_1080p_%281:45%29-FF0000?logo=youtube)](https://youtu.be/YoKJlNrI-Mc)
+[![Solana Pay & Blinks](https://img.shields.io/badge/Solana_Pay_+_Blinks-v2.1.3_Mainnet_Verified-f97316)](https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json)
 [![Data by CoinGecko](https://img.shields.io/badge/Data_Provided_By-CoinGecko-8DC63F)](https://www.coingecko.com)
 
-**Demo Video (1080p, 1:45 narrated walkthrough):** https://youtu.be/YoKJlNrI-Mc
+![SolSplit v6.0 APEX — Warm-Light Consumer Bill Split, Live Solana Pay QR & 7D FX Shield](screenshots/solsplit-v6-dashboard.png)
+
+**Live Consumer App:** https://solsplit-solana.tranduybaocloud2026.workers.dev · **Demo Video (1080p):** https://youtu.be/YoKJlNrI-Mc
 
 ---
 

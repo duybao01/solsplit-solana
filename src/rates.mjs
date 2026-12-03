@@ -194,7 +194,7 @@ export async function getLiveMultiCurrencyRates(env = {}) {
     if (cacheEntry?.data) {
       return { ...cacheEntry.data, cached: true, staleWarning: err.message };
     }
-    // Secondary live fallback if public Cloudflare IP hits CoinGecko 429 before Analyst key is mounted:
+    // Secondary live rate source when unauthenticated shared egress hits HTTP 429:
     // Fetches live USD FX rates (open.er-api.com) + live crypto mark prices (Hyperliquid) so UI never breaks!
     const [fxRes, hlRes] = await Promise.all([
       fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(7_000) }).then((r) => r.json()).catch(() => null),
