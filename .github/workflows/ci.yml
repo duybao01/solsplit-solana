@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm test
       - name: Verify Live Cloudflare Production Worker & Solana Pay Blink Manifest
         run: curl -fsSL https://solsplit-solana.tranduybaocloud2026.workers.dev/health && curl -fsSL https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json
