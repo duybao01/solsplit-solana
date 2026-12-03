@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import { computeBillSplit, buildSolanaPayUri, buildQrSvg } from "../src/split-engine.mjs";
 import { buildUnsignedSplitPayTx, buildLiveSplitBlinkTx, isValidSolanaAddress } from "../src/solana-pay.mjs";
 import { getLiveMultiCurrencyRates } from "../src/rates.mjs";
+import { renderSolSplitHtml } from "../src/ui.mjs";
+
+test("SolSplit UI inline JavaScript parses with zero syntax errors", () => {
+  const html = renderSolSplitHtml("https://solsplit-solana.tranduybaocloud2026.workers.dev");
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m && m[1].length > 500);
+  assert.doesNotThrow(() => new Function(m[1]), "SolSplit inline JS must have zero syntax errors");
+});
 
 test("computeBillSplit converts multi-currency VND bill into exact USDC/SOL shares, fee savings, and scannable SVG QR", () => {
   const samplePrices = {

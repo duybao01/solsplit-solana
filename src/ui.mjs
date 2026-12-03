@@ -280,7 +280,7 @@ let latestShareUrl = "${safeOrigin}";
 const qs = new URLSearchParams(location.search);
 if (qs.get("bill")) {
   try {
-    const raw = qs.get("bill").replace(/-/g, "+").replace(/_/g, "/");
+    const raw = qs.get("bill").replaceAll("-", "+").replaceAll("_", "/");
     const b = JSON.parse(decodeURIComponent(escape(atob(raw))));
     if (b.t) $("f-title").value = b.t;
     if (b.c) $("f-cur").value = String(b.c).toUpperCase();
@@ -348,7 +348,7 @@ async function updateSplit() {
       tok: selectedToken,
       to: $("f-to").value.trim(),
     };
-    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(billPayload)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(billPayload)))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
     latestShareUrl = (location.origin || "${safeOrigin}") + "/?bill=" + b64;
     $("out-big").textContent = d.split.perPersonToken.toLocaleString("en-US") + " " + d.token.symbol + " / person";
     $("out-fiat").textContent =
