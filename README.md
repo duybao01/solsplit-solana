@@ -94,6 +94,17 @@ npm run test:all
 npm run deploy
 ```
 
+### `.env.example`
+
+Copy [`.env.example`](.env.example) to `.env` for local testing and live verification:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `COINGECKO_API_KEY` | Optional CoinGecko Analyst/Pro or Demo API key for live FX and OnChain token rates |
+| `COINGECKO_API_TIER` | Provider tier (`pro`, `demo`, or `public`) |
+| `SOLANA_MAINNET_RPC` | Solana Mainnet RPC endpoint (or set `HELIUS_MAINNET_RPC` for dedicated RPC) |
+| `SOLANA_DEVNET_RPC` | Optional Solana Devnet RPC endpoint |
+
 ### Live Endpoints
 - `GET /health` — Service version (`6.1.0`), `failClosed: true`, `buildCommit`, `ownershipDisclosure`
 - `GET /api/rates` — Fail-closed live CoinGecko multi-currency matrix
