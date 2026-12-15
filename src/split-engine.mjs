@@ -139,6 +139,7 @@ export async function computeBillSplit({
   tipPct = 0,
   peopleCount,
   tokenSymbol,
+  customToken = null,
   recipient,
   prices = {},
   ataCreationRentLamports = null,
@@ -156,7 +157,7 @@ export async function computeBillSplit({
   }
 
   const tokCode = String(tokenSymbol ?? "").trim().toUpperCase();
-  const tok = SUPPORTED_TOKENS[tokCode];
+  const tok = customToken || SUPPORTED_TOKENS[tokCode];
   if (!tok) {
     throw new UpstreamError(`Unsupported tokenSymbol '${tokenSymbol}'. Supported: ${Object.keys(SUPPORTED_TOKENS).join(", ")}`, {
       status: 400,
@@ -302,6 +303,7 @@ export async function computeBillSplit({
       people: String(people),
       token: tokCode,
       to: cleanRecipient,
+      ...(tok.mint && !SUPPORTED_TOKENS[tokCode] ? { customMint: tok.mint } : {}),
     });
     const blinkActionUrl = `${origin}/api/actions/pay?${blinkParams.toString()}`;
 
@@ -347,6 +349,7 @@ export async function computeBillSplit({
     tip: tip.raw,
     n: people,
     tok: tokCode,
+    ...(customToken ? { cm: customToken.mint } : {}),
     to: cleanRecipient,
   };
   const shareBytes = new TextEncoder().encode(JSON.stringify(sharePayload));

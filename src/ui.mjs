@@ -243,6 +243,11 @@ export function renderSolSplitHtml(origin = "") {
           <button class="tok" data-tok="JUP">JUP<small>Jupiter</small></button>
           <button class="tok" data-tok="BONK">BONK<small>Community</small></button>
           <button class="tok" data-tok="PYTH">PYTH<small>Oracle</small></button>
+          <button class="tok" data-tok="CUSTOM">Custom Solana Token<small>Paste mint</small></button>
+        </div>
+        <div class="field" id="custom-mint-wrap" style="display:none">
+          <label for="f-custom-mint">Solana token mint address</label>
+          <input id="f-custom-mint" class="mono" placeholder="Paste token address" autocomplete="off" />
         </div>
 
         <div class="field">
@@ -346,6 +351,7 @@ if (qs.has("bill")) {
     $("f-tip").value = b.tip ?? "";
     $("f-people").value = b.n ?? "";
     selectedToken = String(b.tok ?? "").toUpperCase();
+    if (b.cm) $("f-custom-mint").value = b.cm;
     $("f-to").value = b.to;
     invite = b;
     inviteForm = readSplitForm().toString();
@@ -360,6 +366,7 @@ if (qs.has("bill")) {
   }
   if (qs.has("cur")) $("f-cur").value = qs.get("cur").toUpperCase();
   if (qs.has("token")) selectedToken = qs.get("token").toUpperCase();
+  if (qs.has("customMint")) { selectedToken = "CUSTOM"; $("f-custom-mint").value = qs.get("customMint"); }
   if (qs.has("billId")) {
     invite = Object.fromEntries(qs);
     inviteForm = readSplitForm().toString();
@@ -367,7 +374,7 @@ if (qs.has("bill")) {
 }
 
 function readSplitForm() {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     title: $("f-title").value.trim() || "Bill Split",
     cur: $("f-cur").value,
     total: String($("f-total").value).trim(),
@@ -377,16 +384,20 @@ function readSplitForm() {
     to: $("f-to").value.trim(),
     qr: "lazy",
   });
+  if (selectedToken === "CUSTOM") params.set("customMint", $("f-custom-mint").value.trim());
+  return params;
 }
 
 function syncTokenPills() {
   document.querySelectorAll(".tok").forEach((b) => b.classList.toggle("active", b.dataset.tok === selectedToken));
+  $("custom-mint-wrap").style.display = selectedToken === "CUSTOM" ? "block" : "none";
 }
 syncTokenPills();
 
 document.querySelectorAll(".tok").forEach((b) => {
   b.addEventListener("click", () => { selectedToken = b.dataset.tok; syncTokenPills(); updateSplit(); });
 });
+$("f-custom-mint").addEventListener("change", updateSplit);
 
 document.querySelectorAll(".preset[data-p]").forEach((p) => {
   p.addEventListener("click", () => {

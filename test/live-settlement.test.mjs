@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearRatesState, getLiveMultiCurrencyRates, getToken7dFxHistory } from "../src/rates.mjs";
+import { clearRatesState, fetchCustomSolanaTokenRate, getLiveMultiCurrencyRates, getToken7dFxHistory } from "../src/rates.mjs";
 import { computeBillSplit } from "../src/split-engine.mjs";
 import {
   SPL_MEMO_PROGRAM_V2,
@@ -13,6 +13,7 @@ import {
   parseLegacyTransaction,
   reconcileFinalizedTransactions,
   verifyGroupSettlement,
+  verifySplMintOnChain,
 } from "../src/solana-pay.mjs";
 import worker from "../src/worker.mjs";
 
@@ -39,6 +40,21 @@ test("LIVE 1: CoinGecko live multi-currency rates & 7d FX history work with zero
   assert.ok(hist.source.startsWith("coingecko-"), `Expected live CoinGecko chart source, got ${hist.source}`);
   assert.ok(hist.pointCount >= 10);
   console.log(`# LIVE COINGECKO source=${rates.source} SOL=$${rates.prices.solana.usd} USDC_VND=${rates.prices["usd-coin"].vnd} chartPts=${hist.pointCount}`);
+});
+
+test("LIVE long-tail: CoinGecko OnChain BONK pricing and Solana Mainnet mint verification", async () => {
+  clearRatesState();
+  clearSolanaPayRpcState();
+  const mintAddress = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const [quote, mint] = await Promise.all([
+    fetchCustomSolanaTokenRate(mintAddress, liveEnv),
+    verifySplMintOnChain(mintAddress, liveEnv),
+  ]);
+  assert.equal(mint.mint, mintAddress);
+  assert.ok(mint.decimals >= 0 && mint.decimals <= 18);
+  assert.ok(Number(quote.priceUsd) > 0, "CoinGecko OnChain must return a live positive USD price");
+  assert.ok(Number(quote.rates.VND) > 0);
+  console.log(`# LIVE LONG_TAIL mint=${mintAddress} symbol=${quote.symbol} decimals=${mint.decimals} USD=${quote.priceUsd} source=${quote.source}`);
 });
 
 test("LIVE 2: 3-member live VND->USDC atomic split conserves atomic units exactly & builds real SPL Token TransferChecked TX on Solana Mainnet", async () => {

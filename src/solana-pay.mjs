@@ -594,9 +594,11 @@ async function postRpc(url, payload, budget) {
   if (res.status === 429 || res.status === 503) {
     const receivedAt = Date.now();
     const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"), receivedAt) ?? (res.status === 429 ? 10 : 5);
-    rpcCooldownUntil.set(host, Math.max(rpcCooldownUntil.get(host) ?? 0, receivedAt + Math.min(retryAfter, 86_400) * 1000));
+    const effectiveUntil = Math.max(rpcCooldownUntil.get(host) ?? 0, receivedAt + Math.min(retryAfter, 86_400) * 1000);
+    rpcCooldownUntil.set(host, effectiveUntil);
+    const effectiveRetryAfter = Math.max(retryAfter, Math.ceil((effectiveUntil - receivedAt) / 1000));
     throw rpcError(`Solana RPC HTTP ${res.status} (${host})`, res.status,
-      res.status === 429 ? "RPC_RATE_LIMITED" : "RPC_UNAVAILABLE", retryAfter);
+      res.status === 429 ? "RPC_RATE_LIMITED" : "RPC_UNAVAILABLE", effectiveRetryAfter);
   }
   if (!res.ok) {
     const rejectsBatch = Array.isArray(payload) && [400, 405, 413, 415, 422, 501].includes(res.status);
@@ -676,6 +678,36 @@ export async function rpcCall(method, params = [], env = {}, { batch = false, bu
 export async function assertSolanaMainnet(env = {}) {
   const { result: genesisHash, rpcUrl } = await rpcCall("getGenesisHash", [], env);
   return { genesisHash, rpcUrl };
+}
+
+/** Fetch and fail-closed validate a transferable SPL mint from Solana Mainnet. */
+export async function verifySplMintOnChain(mintAddress, env = {}) {
+  if (!isValidSolanaAddress(mintAddress)) throw new UpstreamError("Invalid Solana mint address", { status: 400, code: "INVALID_MINT" });
+  const { result: account } = await rpcCall("getAccountInfo", [mintAddress, { encoding: "jsonParsed", commitment: "confirmed" }], env);
+  const info = account?.value;
+  if (!info || ![SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID].includes(info.owner)) {
+    throw new UpstreamError("Mint account is missing or not owned by a supported SPL token program", { status: 400, code: "INVALID_MINT" });
+  }
+  const parsed = info.data?.parsed;
+  const mint = parsed?.info;
+  if (parsed?.type !== "mint" || mint?.isInitialized !== true || !Number.isInteger(mint?.decimals) || mint.decimals < 0 || mint.decimals > 18 || !/^\d+$/.test(String(mint?.supply)) || BigInt(mint.supply) <= 0n) {
+    throw new UpstreamError("On-chain account is not a valid initialized mint", { status: 400, code: "INVALID_MINT" });
+  }
+  if (info.owner === SPL_TOKEN_2022_PROGRAM_ID) {
+    const extensions = mint.extensions;
+    if (!Array.isArray(extensions) && info.space !== 82) throw new UpstreamError("Token-2022 extensions are unavailable or malformed; mint is not approved for exact bill settlement", { status: 400, code: "UNSUPPORTED_TOKEN_EXTENSION" });
+    // Only metadata extensions are accepted; unknown and transfer-affecting
+    // extensions fail closed.
+    const metadataOnlyExtensions = new Set(["metadatapointer", "tokenmetadata", "grouppointer", "groupmemberpointer", "tokengroup", "tokengroupmember"]);
+    for (const ext of extensions || []) {
+      const type = String(ext?.extension ?? ext?.type ?? "").trim().toLowerCase().replace(/[-_\s]/g, "");
+      if (!type) throw new UpstreamError("Token-2022 extension data is malformed", { status: 400, code: "UNSUPPORTED_TOKEN_EXTENSION" });
+      if (!metadataOnlyExtensions.has(type)) {
+        throw new UpstreamError(`Token-2022 ${type} extension is not approved for exact bill settlement`, { status: 400, code: "UNSUPPORTED_TOKEN_EXTENSION" });
+      }
+    }
+  }
+  return { mint: mintAddress, symbol: null, name: null, decimals: mint.decimals, supply: String(mint.supply), tokenProgram: info.owner };
 }
 
 export async function fetchTokenAccountRentLamports(env = {}) {
@@ -761,14 +793,9 @@ export async function buildLiveSplitBlinkTx({
   let createRecipientAta = false;
 
   if (mintBase58) {
-    const mintRes = await rpcCall("getAccountInfo", [mintBase58, { encoding: "jsonParsed" }], env);
-    const mintVal = mintRes.result?.value;
-    if (!mintVal || (mintVal.owner !== SPL_TOKEN_PROGRAM_ID && mintVal.owner !== SPL_TOKEN_2022_PROGRAM_ID)) {
-      throw new UpstreamError(`SPL mint ${mintBase58} not found on Solana Mainnet`, { status: 422, code: "INVALID_MINT" });
-    }
-    tokenProgramBase58 = mintVal.owner;
-    const onchainDecimals = mintVal.data?.parsed?.info?.decimals;
-    if (typeof onchainDecimals === "number") resolvedDecimals = onchainDecimals;
+    const verifiedMint = await verifySplMintOnChain(mintBase58, env);
+    tokenProgramBase58 = verifiedMint.tokenProgram;
+    resolvedDecimals = verifiedMint.decimals;
 
     const destAta = await deriveAssociatedTokenAddress(recipientBase58, mintBase58, tokenProgramBase58);
     const destInfo = await rpcCall(

@@ -247,10 +247,12 @@ export async function fetchCoinGeckoJson(url, headers = {}, { ttlMs = 60_000 } =
   if (res.status === 429 || res.status === 503) {
     const receivedAt = Date.now();
     const retryAfter = parseRetryAfterSeconds(res.headers?.get?.("Retry-After"), receivedAt) ?? (res.status === 429 ? 15 : 5);
-    hostCooldownUntil.set(host, Math.max(hostCooldownUntil.get(host) ?? 0, receivedAt + Math.min(retryAfter, 86_400) * 1000));
+    const effectiveUntil = Math.max(hostCooldownUntil.get(host) ?? 0, receivedAt + Math.min(retryAfter, 86_400) * 1000);
+    hostCooldownUntil.set(host, effectiveUntil);
+    const effectiveRetryAfter = Math.max(retryAfter, Math.ceil((effectiveUntil - receivedAt) / 1000));
     throw new UpstreamError(`CoinGecko HTTP ${res.status} (${host})`, {
       status: res.status,
-      retryAfter,
+      retryAfter: effectiveRetryAfter,
       code: res.status === 429 ? "COINGECKO_RATE_LIMITED" : "COINGECKO_RATES_UNAVAILABLE",
     });
   }
@@ -427,5 +429,71 @@ export async function getLiveMultiCurrencyRates(env = {}) {
     prices: raw,
     ownershipDisclosure: OWNERSHIP_DISCLOSURE,
     attribution: COINGECKO_ATTRIBUTION,
+  };
+}
+
+/** Live long-tail Solana pricing from CoinGecko OnChain, with FX from live usd-coin rates. */
+export async function fetchCustomSolanaTokenRate(mintAddress, env = {}) {
+  const mint = String(mintAddress || "").trim();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    throw new UpstreamError("Invalid Solana mint address", { status: 400, code: "INVALID_MINT" });
+  }
+  const cfg = buildCgConfig(env);
+  const proBase = "https://pro-api.coingecko.com/api/v3/onchain";
+  const publicBase = "https://api.geckoterminal.com/api/v2";
+  const tokenPath = `/simple/networks/solana/token_price/${encodeURIComponent(mint)}?include_24hr_change=true`;
+  let priceData;
+  let source;
+  if (cfg.tier === "pro") {
+    try {
+      priceData = (await fetchCoinGeckoJson(`${proBase}${tokenPath}`, cfg.headers, { ttlMs: 60_000 })).data;
+      source = "coingecko-pro-onchain";
+    } catch (err) {
+      if ([429, 503].includes(err?.status) || err?.code === "COINGECKO_REDIRECT_BLOCKED") throw err;
+      priceData = (await fetchCoinGeckoJson(`${publicBase}${tokenPath}`, {}, { ttlMs: 60_000 })).data;
+      source = "geckoterminal-public-onchain";
+    }
+  } else {
+    priceData = (await fetchCoinGeckoJson(`${publicBase}${tokenPath}`, {}, { ttlMs: 60_000 })).data;
+    source = "geckoterminal-public-onchain";
+  }
+  const attrs = priceData?.data?.attributes;
+  const priceUsd = parseObservedNumber(attrs?.token_prices?.[mint] ?? attrs?.token_price_usd ?? attrs?.price_usd);
+  if (!(priceUsd > 0)) throw new UpstreamError("CoinGecko OnChain returned no positive token USD price", { status: 503, code: "COINGECKO_RATES_UNAVAILABLE" });
+
+  let metadata = null;
+  try {
+    const metadataBase = cfg.tier === "pro" ? proBase : publicBase;
+    const m = await fetchCoinGeckoJson(`${metadataBase}/networks/solana/tokens/${encodeURIComponent(mint)}`, cfg.tier === "pro" ? cfg.headers : {}, { ttlMs: 300_000 });
+    metadata = m.data?.data?.attributes;
+  } catch { /* Identity is explicitly represented by the verified mint when metadata is unavailable. */ }
+
+  const fxCfg = buildCgConfig(env);
+  const currencies = Object.keys(SUPPORTED_CURRENCIES).map((c) => c.toLowerCase()).join(",");
+  const fxPath = `/simple/price?ids=usd-coin&vs_currencies=${currencies}`;
+  let fx;
+  try {
+    fx = (await fetchCoinGeckoJson(`${fxCfg.base}${fxPath}`, fxCfg.headers, { ttlMs: 120_000 })).data?.["usd-coin"];
+  } catch (err) {
+    if (fxCfg.tier !== "pro" || [429, 503].includes(err?.status)) throw err;
+    fx = (await fetchCoinGeckoJson(`https://api.coingecko.com/api/v3${fxPath}`, {}, { ttlMs: 120_000 })).data?.["usd-coin"];
+  }
+  const rates = {};
+  for (const code of Object.keys(SUPPORTED_CURRENCIES)) {
+    const fxRate = code === "USD" ? 1 : parseObservedNumber(fx?.[code.toLowerCase()]);
+    if (!(fxRate > 0)) throw new UpstreamError(`Missing live CoinGecko USD/${code} FX rate`, { status: 503, code: "COINGECKO_RATES_UNAVAILABLE" });
+    rates[code] = priceUsd * fxRate;
+  }
+  return {
+    mint,
+    symbol: String(metadata?.symbol || mint.slice(0, 4) + "…" + mint.slice(-4)).toUpperCase(),
+    name: String(metadata?.name || `Verified mint ${mint.slice(0, 4)}…${mint.slice(-4)}`),
+    priceUsd,
+    rates,
+    change24hPct: parseObservedNumber(attrs?.price_change_percentage?.usd ?? attrs?.price_change_percentage?.h24),
+    source,
+    checkedAt: new Date().toISOString(),
+    attribution: COINGECKO_ATTRIBUTION,
+    ownershipDisclosure: OWNERSHIP_DISCLOSURE,
   };
 }

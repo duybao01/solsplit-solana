@@ -4,7 +4,7 @@
 > Live Production App: **https://solsplit-solana.tranduybaocloud2026.workers.dev**
 > Solana Actions Manifest: `https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json`
 
-**Data Attribution:** Live multi-currency FX rates and 7-day token volatility charts are powered by [CoinGecko API](https://www.coingecko.com/en/api).
+**Data Attribution:** Live multi-currency FX, 7-day token volatility charts, and long-tail Solana token prices are powered by [CoinGecko API](https://www.coingecko.com/en/api) and its OnChain API.
 **Ownership Disclosure:** *All bill splits, atomic share allocations, fee savings comparisons, and finalized group settlement checks are computed independently by SolSplit, not CoinGecko fields.*
 
 ---
@@ -31,6 +31,11 @@ Splitting international dinner, travel, or group expenses across friends using b
 | :--- | :--- |
 | `/api/v3/simple/price?ids=usd-coin,solana,tether,jupiter-exchange-solana,bonk,pyth-network&vs_currencies=usd,vnd,eur,gbp,jpy,sgd&include_24hr_change=true` | Live 6-fiat × 6-Solana-token conversion matrix (Pro/Demo/Public, zero hardcoded prices) |
 | `/api/v3/coins/{id}/market_chart?vs_currency={fiat}&days=7` | 7-day FX volatility shield recommending USDC vs volatile tokens |
+| `/api/v3/onchain/simple/networks/solana/token_price/{mint}?include_24hr_change=true` | Live long-tail token USD price; public/Demo access uses GeckoTerminal when available |
+| `/api/v3/onchain/networks/solana/tokens/{mint}` | CoinGecko token identity metadata; missing metadata is labeled by the verified mint address |
+| `/api/token-rate?mint={solanaMint}` | Returns Mainnet-verified mint program/decimals and live OnChain USD plus USD/VND/EUR/GBP/JPY/SGD prices |
+
+For an any-SPL bill, choose **Custom Solana Token (paste mint)** or pass `customMint` to `/api/split`. The service verifies the mint against Solana Mainnet, rejects unsafe Token-2022 extensions, then computes exact atomic shares from the live OnChain USD quote and live CoinGecko USD FX rates. The same mint is retained in share links and payment actions.
 
 ---
 
@@ -38,7 +43,7 @@ Splitting international dinner, travel, or group expenses across friends using b
 
 - **Solana Mainnet RPC (`HELIUS_MAINNET_RPC` / `SOLANA_MAINNET_RPC`):**
   - Verifies Mainnet genesis hash (`5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`).
-  - Inspects SPL mint owner (`Tokenkeg...` vs `TokenzQd...`) and live on-chain decimals.
+  - Inspects initialized SPL mint owner (`Tokenkeg...` vs `TokenzQd...`), supply and decimals. Token-2022 mints with transfer fees, hooks, non-transferability, pausing, frozen defaults, or unverified extension layouts are rejected.
   - Derives payer & recipient Associated Token Accounts in pure JS (Ed25519 curve check `GF(2^255 - 19)`) with zero native dependencies.
   - Checks if recipient ATA exists and prepends `CreateAssociatedTokenAccountIdempotent` (`ATokenGP...`, opcode `1`) when absent.
   - Emits real **SPL Token `TransferChecked` (opcode `12`)** or `SystemProgram.Transfer` with read-only Solana Pay `reference` key + `SPL Memo v2` receipt tag.
@@ -50,7 +55,7 @@ Splitting international dinner, travel, or group expenses across friends using b
 
 ## 4. Architecture & Consumer UX
 
-- **Zero-Jargon Consumer Flow:** Pick currency (`VND`/`USD`/`EUR`/`GBP`/`JPY`/`SGD`), bill total, number of friends, and settlement token (`USDC`/`SOL`/`USDT`/`JUP`/`BONK`/`PYTH`) -> share one compact link -> track `Paid X/Y` live!
+- **Zero-Jargon Consumer Flow:** Pick currency (`VND`/`USD`/`EUR`/`GBP`/`JPY`/`SGD`), bill total, number of friends, and settlement token (`USDC`/`SOL`/`USDT`/`JUP`/`BONK`/`PYTH`) or paste a custom Solana mint -> share one compact link -> track `Paid X/Y` live!
 - **Accurate Fee Savings:** Displays both per-person savings (`perPersonSavingsUsd`) on an individual share AND total group savings (`groupSavingsUsd`) separately.
 - **Group Trip Debt Simplifier:** Uses exact minor-unit math to minimize transfers for up to 16 active net balances. Larger groups use a subset-reduction heuristic.
 

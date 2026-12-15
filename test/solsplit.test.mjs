@@ -12,6 +12,7 @@ import {
   SUPPORTED_TOKENS,
   clearRatesState,
   fetchCoinGeckoJson,
+  fetchCustomSolanaTokenRate,
   getLiveMultiCurrencyRates,
   getToken7dFxHistory,
   parseRetryAfterSeconds,
@@ -34,8 +35,8 @@ import {
   SPL_TOKEN_PROGRAM_ID,
   SPL_TOKEN_2022_PROGRAM_ID,
   SYSTEM_PROGRAM_ID,
-  buildUnsignedSplitPayTx,
   buildSystemTransferIx,
+  buildUnsignedSplitPayTx,
   buildSplTransferCheckedIx,
   clearSolanaPayRpcState,
   computeObservedRecipientCredit,
@@ -47,6 +48,7 @@ import {
   reconcileFinalizedTransactions,
   rpcCall,
   verifyGroupSettlement,
+  verifySplMintOnChain,
 } from "../src/solana-pay.mjs";
 import { renderSolSplitHtml } from "../src/ui.mjs";
 import worker from "../src/worker.mjs";
@@ -329,7 +331,7 @@ test("5. Fail-closed CoinGecko rates/chart (zero hardcoded fallbacks) + RFC 9110
         return Response.json({
           jsonrpc: "2.0",
           id: 1,
-          result: { value: { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { info: { decimals: 6 } } } } },
+          result: { value: { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { type: "mint", info: { decimals: 6, isInitialized: true, supply: "1000000000" } } } } },
         });
       }
       return Response.json({ jsonrpc: "2.0", id: 1, result: { value: destAtaExists ? { owner: SPL_TOKEN_PROGRAM_ID } : null } });
@@ -1356,7 +1358,7 @@ test("Audit #20 — Mainnet rent cache expires, resets and rejects invalid RPC d
     if (call.method === "getGenesisHash") return Response.json(rpcResponse(call, SOLANA_MAINNET_GENESIS_HASH));
     if (call.method === "getAccountInfo") {
       return Response.json(rpcResponse(call, { value: call.params[0] === USDC_MINT
-        ? { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { info: { decimals: 6 } } } }
+        ? { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { type: "mint", info: { decimals: 6, isInitialized: true, supply: "1000000000" } } } }
         : null }));
     }
     assert.equal(call.method, "getMinimumBalanceForRentExemption");
@@ -1440,4 +1442,142 @@ test("Audit #21 — deploy rejects dirty trees and manual live CI validates depl
     code: "ERR_ASSERTION", message: /Live build commit deadbeef does not match expected 7108058/,
   });
   await runCi(pkg.version, expectedSha, "7108058", "deadbeef");
+});
+
+test("Custom mint pricing fails closed, blocks redirects, and derives six currencies from live USD Coin FX", async (t) => {
+  clearRatesState();
+  const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requested.push([String(url), init.redirect]);
+    if (String(url).includes("/simple/networks/solana/token_price/")) {
+      return Response.json({ data: { attributes: { token_prices: { [mint]: "0.00002" }, price_change_percentage: { usd: "2.5" } } } });
+    }
+    if (String(url).includes("/networks/solana/tokens/")) return Response.json({ data: { attributes: { symbol: "BONK", name: "Bonk" } } });
+    if (String(url).includes("/simple/price?ids=usd-coin")) return Response.json({ "usd-coin": { vnd: 25000, eur: 0.92, gbp: 0.79, jpy: 150, sgd: 1.34 } });
+    throw new Error("Unexpected URL " + url);
+  });
+  const quote = await fetchCustomSolanaTokenRate(mint);
+  assert.equal(quote.priceUsd, 0.00002);
+  assert.equal(quote.symbol, "BONK");
+  assert.equal(quote.rates.VND, 0.5);
+  assert.ok(Math.abs(quote.rates.EUR - 0.0000184) < 1e-15);
+  assert.equal(quote.ownershipDisclosure, OWNERSHIP_DISCLOSURE);
+  assert.ok(requested.every(([, redirect]) => redirect === "manual"));
+
+  t.mock.reset();
+  clearRatesState();
+  t.mock.method(globalThis, "fetch", async (url) => String(url).includes("pro-api.coingecko.com")
+    ? Response.json({ data: { attributes: { token_prices: {} } } })
+    : Response.json({ "usd-coin": { vnd: 1, eur: 1, gbp: 1, jpy: 1, sgd: 1 } }));
+  await assert.rejects(fetchCustomSolanaTokenRate(mint, { COINGECKO_API_KEY: "test", COINGECKO_API_TIER: "pro" }), { code: "COINGECKO_RATES_UNAVAILABLE" });
+});
+
+test("Custom token pricing blocks upstream redirects and reports the longest overlapping Retry-After", async (t) => {
+  clearRatesState();
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls++;
+    if (String(url).includes("pro-api.coingecko.com")) return new Response("", { status: 302, headers: { Location: "https://attacker.invalid/" } });
+    return new Response("", { status: 200 });
+  });
+  await assert.rejects(fetchCustomSolanaTokenRate("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", { COINGECKO_API_KEY: "x" }), { code: "COINGECKO_REDIRECT_BLOCKED" });
+  assert.equal(calls, 1);
+
+  t.mock.reset();
+  clearRatesState();
+  t.mock.method(globalThis, "fetch", async (url) => new Response("", { status: 429, headers: { "Retry-After": String(String(url).endsWith("long") ? 60 : 5) } }));
+  const errors = await Promise.allSettled([
+    fetchCoinGeckoJson("https://shared-cooldown.test/long", {}, { ttlMs: 0 }),
+    fetchCoinGeckoJson("https://shared-cooldown.test/short", {}, { ttlMs: 0 }),
+  ]);
+  assert.deepEqual(errors.map((x) => x.status), ["rejected", "rejected"]);
+  assert.equal(Math.max(...errors.map((x) => x.reason.retryAfter)), 60);
+});
+
+test("On-chain mint verifier accepts classic and clean Token-2022 mints and blocks unsafe extensions", async (t) => {
+  const mintAddress = USDC_MINT;
+  for (const [owner, space, extensions, expected] of [
+    [SPL_TOKEN_PROGRAM_ID, 82, undefined, true],
+    [SPL_TOKEN_2022_PROGRAM_ID, 82, [], true],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "pausableConfig", state: { paused: true } }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "nonTransferable" }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "transferFeeConfig" }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "transfer_fee_config" }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "futureUnknownExtension" }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "pausableConfig", state: { paused: false } }], false],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, [{ extension: "metadataPointer" }], true],
+    [SPL_TOKEN_2022_PROGRAM_ID, 355, undefined, false],
+  ]) {
+    clearSolanaPayRpcState();
+    t.mock.method(globalThis, "fetch", async (_url, init) => {
+      const call = JSON.parse(init.body);
+      if (call.method === "getGenesisHash") return Response.json(rpcResponse(call, SOLANA_MAINNET_GENESIS_HASH));
+      assert.equal(call.method, "getAccountInfo");
+      return Response.json(rpcResponse(call, { value: { owner, space, data: { parsed: { type: "mint", info: { isInitialized: true, decimals: 7, supply: "12345", ...(extensions ? { extensions } : {}) } } } } }));
+    });
+    if (expected) {
+      const verified = await verifySplMintOnChain(mintAddress);
+      assert.equal(verified.decimals, 7);
+      assert.equal(verified.tokenProgram, owner);
+    } else await assert.rejects(verifySplMintOnChain(mintAddress));
+    t.mock.reset();
+  }
+});
+
+test("Custom mint splits conserve BigInt atomic units and compile TransferChecked with verified decimals/program", async () => {
+  const customToken = { mint: USDC_MINT, symbol: "LONG", name: "Long Tail", decimals: 7, isStable: false, coingeckoId: "custom-solana-token" };
+  const prices = { ...SAMPLE_PRICES, "custom-solana-token": { usd: 0.25, vnd: 6250, eur: 0.23, gbp: 0.1975, jpy: 37.5, sgd: 0.335 } };
+  const split = await computeBillSplit({ ...BILL_INPUT, tokenSymbol: "CUSTOM", customToken, prices, totalFiat: "10", peopleCount: 3 });
+  assert.equal(split.members.reduce((n, m) => n + BigInt(m.amountAtomic), 0n), BigInt(split.split.totalAtomic));
+  assert.equal(new URL(split.members[0].blinkActionUrl).searchParams.get("customMint"), USDC_MINT);
+  const actionParams = new URL(split.members[0].blinkActionUrl).searchParams;
+  assert.equal(actionParams.get("billId"), split.billId);
+  assert.equal(actionParams.get("baseMemberAtomic"), split.billLock.baseMemberAtomic);
+  assert.equal(actionParams.get("rem"), split.billLock.rem);
+  assert.equal(actionParams.get("totalAtomic"), split.billLock.totalAtomic);
+  assert.equal(actionParams.get("priceInFiat"), String(split.token.priceInFiat));
+  const built = await buildUnsignedSplitPayTx({
+    payerBase58: PAYER, recipientBase58: RECIPIENT, mintBase58: USDC_MINT,
+    decimals: customToken.decimals, tokenProgramBase58: SPL_TOKEN_2022_PROGRAM_ID,
+    amountAtomic: BigInt(split.members[0].amountAtomic), referenceBase58: split.members[0].reference,
+    recentBlockhashBase58: SYSTEM_PROGRAM_ID, memoText: "custom token payment",
+  });
+  const checked = parseLegacyTransaction(built.transactionBase64).instructions.find((ix) => ix.programId === SPL_TOKEN_2022_PROGRAM_ID && ix.data[0] === 12);
+  assert.ok(checked);
+  assert.equal(checked.data[9], 7);
+});
+
+test("GET /api/token-rate returns verified mint metadata and live custom token rates", async (t) => {
+  clearRatesState();
+  clearSolanaPayRpcState();
+  const mintAddress = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const u = String(url);
+    if (u.includes("api.geckoterminal.com") && u.includes("token_price")) return Response.json({ data: { attributes: { token_prices: { [mintAddress]: "0.00002" } } } });
+    if (u.includes("api.geckoterminal.com") && u.includes("/tokens/")) return Response.json({ data: { attributes: { symbol: "BONK", name: "Bonk" } } });
+    if (u.includes("api.coingecko.com") && u.includes("simple/price")) return Response.json(new URL(u).searchParams.get("ids") === "usd-coin"
+      ? { "usd-coin": { vnd: 25000, eur: 0.92, gbp: 0.79, jpy: 150, sgd: 1.34 } }
+      : SAMPLE_PRICES);
+    const call = JSON.parse(init.body);
+    if (call.method === "getGenesisHash") return Response.json(rpcResponse(call, SOLANA_MAINNET_GENESIS_HASH));
+    if (call.method === "getAccountInfo") return Response.json(rpcResponse(call, { value: { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { type: "mint", info: { decimals: 5, isInitialized: true, supply: "10" } } } } }));
+    if (call.method === "getMinimumBalanceForRentExemption") return Response.json(rpcResponse(call, 754475));
+    throw new Error("Unexpected RPC method " + call.method);
+  });
+  const response = await requestWorker("/api/token-rate?mint=" + mintAddress);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.mint, mintAddress);
+  assert.equal(body.symbol, "BONK");
+  assert.equal(body.decimals, 5);
+  assert.equal(body.tokenProgram, SPL_TOKEN_PROGRAM_ID);
+  assert.equal(body.rates.VND, 0.5);
+  assert.equal(body.ownershipDisclosure, OWNERSHIP_DISCLOSURE);
+  const split = await requestWorker(`/api/split?cur=USD&total=10&people=3&token=${mintAddress}&to=${RECIPIENT}&qr=lazy`);
+  assert.equal(split.status, 200, await split.clone().text());
+  const splitBody = await split.json();
+  assert.equal(splitBody.token.mint, mintAddress);
+  assert.equal(splitBody.token.decimals, 5);
+  assert.equal(splitBody.members.reduce((sum, member) => sum + BigInt(member.amountAtomic), 0n), BigInt(splitBody.split.totalAtomic));
 });

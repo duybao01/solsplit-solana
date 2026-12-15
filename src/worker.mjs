@@ -12,6 +12,7 @@ import {
   SUPPORTED_TOKENS,
   UpstreamError,
   getLiveMultiCurrencyRates,
+  fetchCustomSolanaTokenRate,
   getToken7dFxHistory,
   parseObservedNumber,
 } from "./rates.mjs";
@@ -24,6 +25,7 @@ import {
   isValidSolanaAddress,
   parseLegacyTransaction,
   verifyGroupSettlement,
+  verifySplMintOnChain,
 } from "./solana-pay.mjs";
 import { renderSolSplitHtml } from "./ui.mjs";
 
@@ -95,7 +97,9 @@ function requireSplitQueryParams(url) {
       code: "INVALID_CURRENCY",
     });
   }
-  if (!token || !SUPPORTED_TOKENS[token.trim().toUpperCase()]) {
+  const explicitMint = url.searchParams.get("customMint");
+  const customMint = explicitMint || (token && !SUPPORTED_TOKENS[token.trim().toUpperCase()] && isValidSolanaAddress(token.trim()) ? token.trim() : null);
+  if ((!token || !SUPPORTED_TOKENS[token.trim().toUpperCase()]) && !customMint) {
     throw new UpstreamError(`Missing or unsupported \`token\`. Supported: ${Object.keys(SUPPORTED_TOKENS).join(", ")}`, {
       status: 400,
       code: "INVALID_TOKEN",
@@ -114,9 +118,23 @@ function requireSplitQueryParams(url) {
     totalFiat: total,
     tipPct: url.searchParams.get("tip") ?? "0",
     peopleCount: people,
-    tokenSymbol: token.trim().toUpperCase(),
+    tokenSymbol: customMint ? "CUSTOM" : token.trim().toUpperCase(),
+    customMint,
     recipient: to.trim(),
   };
+}
+
+async function resolveSplitPrices(params, env) {
+  if (!params.customMint) return { rates: await getLiveMultiCurrencyRates(env), customToken: null };
+  const [mint, quote, rates] = await Promise.all([
+    verifySplMintOnChain(params.customMint, env),
+    fetchCustomSolanaTokenRate(params.customMint, env),
+    getLiveMultiCurrencyRates(env),
+  ]);
+  const customToken = { ...mint, symbol: quote.symbol, name: quote.name, isStable: false, coingeckoId: "custom-solana-token", beginnerTip: "Live rate from CoinGecko." };
+  const row = { usd: quote.priceUsd, usd_24h_change: quote.change24hPct };
+  for (const [code, value] of Object.entries(quote.rates)) row[code.toLowerCase()] = value;
+  return { rates, customToken, prices: { ...rates.prices, [customToken.coingeckoId]: row } };
 }
 
 function resolveMemberSelection(url, split) {
@@ -255,6 +273,17 @@ export default {
         return json(await getLiveMultiCurrencyRates(env));
       }
 
+      if (path === "/api/token-rate" && request.method === "GET") {
+        const mintAddress = url.searchParams.get("mint") || "";
+        const [mint, quote] = await Promise.all([
+          verifySplMintOnChain(mintAddress, env),
+          fetchCustomSolanaTokenRate(mintAddress, env),
+        ]);
+        return json({ ...mint, symbol: quote.symbol, name: quote.name, priceUsd: quote.priceUsd, rates: quote.rates,
+          change24hPct: quote.change24hPct, source: quote.source, checkedAt: quote.checkedAt,
+          attribution: COINGECKO_ATTRIBUTION, ownershipDisclosure: OWNERSHIP_DISCLOSURE });
+      }
+
       if (path === "/api/qr" && request.method === "GET") {
         const uri = url.searchParams.get("uri") || "";
         const match = /^solana:([1-9A-HJ-NP-Za-km-z]{32,44})\?/.exec(uri);
@@ -268,26 +297,28 @@ export default {
 
       if (path === "/api/split" && request.method === "GET") {
         const params = requireSplitQueryParams(url);
-        const rates = await getLiveMultiCurrencyRates(env);
+        const pricing = await resolveSplitPrices(params, env);
         const result = await computeBillSplit({
           ...params,
-          prices: rates.prices,
-          ataCreationRentLamports: SUPPORTED_TOKENS[params.tokenSymbol].mint
+          customToken: pricing.customToken,
+          prices: pricing.prices || pricing.rates.prices,
+          ataCreationRentLamports: (pricing.customToken?.mint || SUPPORTED_TOKENS[params.tokenSymbol]?.mint)
             ? await fetchTokenAccountRentLamports(env).catch(() => null)
             : null,
           origin,
           includeQr: url.searchParams.get("qr") !== "lazy",
         });
-        return json({ ...result, rateSource: rates.source });
+        return json({ ...result, rateSource: pricing.customToken ? "coingecko-onchain+" + pricing.rates.source : pricing.rates.source });
       }
 
       if (path === "/api/actions/pay") {
         const params = requireSplitQueryParams(url);
-        const rates = await getLiveMultiCurrencyRates(env);
+        const pricing = await resolveSplitPrices(params, env);
         const split = await computeBillSplit({
           ...params,
-          prices: rates.prices,
-          ataCreationRentLamports: request.method === "GET" && SUPPORTED_TOKENS[params.tokenSymbol].mint
+          customToken: pricing.customToken,
+          prices: pricing.prices || pricing.rates.prices,
+          ataCreationRentLamports: request.method === "GET" && (pricing.customToken?.mint || SUPPORTED_TOKENS[params.tokenSymbol]?.mint)
             ? await fetchTokenAccountRentLamports(env).catch(() => null)
             : null,
           origin,
@@ -358,7 +389,7 @@ export default {
               includesCreateRecipientAta: built.includesCreateRecipientAta,
               ataCreationRentLamports: built.ataCreationRentLamports,
               ataCreationRentSol: built.ataCreationRentSol,
-              ataCreationRentUsd: Number((built.ataCreationRentSol * rates.prices.solana.usd).toFixed(5)),
+              ataCreationRentUsd: Number((built.ataCreationRentSol * pricing.rates.prices.solana.usd).toFixed(5)),
               message: `Unsigned Solana Mainnet ${built.transferType === "SPL_TOKEN_TRANSFER_CHECKED" ? "SPL Token TransferChecked" : "SOL Transfer"} transaction built for ${sel.amountTokenStr} ${split.token.symbol} (${sel.member.label} · "${split.title}"). Sign and submit in your wallet to settle on-chain.`,
             },
             200,
