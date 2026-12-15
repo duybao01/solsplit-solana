@@ -9,6 +9,21 @@
 
 ---
 
+## Live v6.1 Screenshots
+
+Captured directly from the live Cloudflare Worker (`https://solsplit-solana.tranduybaocloud2026.workers.dev`) at `1440x900`.
+
+### 1. Zero-Jargon Group Bill Split & Live CoinGecko FX QR (`VND -> USDC`)
+![SolSplit v6.1 — Zero-Jargon VND to USDC Group Bill Split & Live CoinGecko QR](screenshots/v61-01-dashboard.png)
+
+### 2. Live Any-SPL Token Engine & Exact Atomic-Unit Conservation (`BONK`)
+![SolSplit v6.1 — Any-SPL Live CoinGecko OnChain Quote & Atomic Conservation (BONK)](screenshots/v61-02-live-engine.png)
+
+### 3. Real SPL `TransferChecked` Mainnet Blink Verification & Finalized Group Tracker
+![SolSplit v6.1 — Real SPL TransferChecked Blink Verification & Finalized Group Progress Tracker](screenshots/v61-03-onchain-proof.png)
+
+---
+
 ## 1. Problem & Solution
 
 Splitting international dinner, travel, or group expenses across friends using bank transfers or cards costs ~4.2% + $0.30 in cross-border FX markups — while typical crypto split demos fail consumers in four ways:
