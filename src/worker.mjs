@@ -265,6 +265,10 @@ export default {
         );
       }
 
+      if (path === "/favicon.ico" && request.method === "GET") {
+        return new Response(null, { status: 204 });
+      }
+
       if (path === "/icon.svg") {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#14f195"/><stop offset="55%" stop-color="#8dc63f"/><stop offset="100%" stop-color="#9945ff"/></linearGradient></defs><rect width="256" height="256" rx="48" fill="#0b1120"/><rect x="14" y="14" width="228" height="228" rx="38" fill="none" stroke="url(#g)" stroke-width="10"/><text x="128" y="146" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="88" fill="url(#g)">S÷</text><text x="128" y="206" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="700" font-size="22" fill="#e2e8f0">SOLSPLIT PAY</text></svg>`;
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml", ...ACTIONS_HEADERS } });

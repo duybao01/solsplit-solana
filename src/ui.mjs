@@ -493,9 +493,13 @@ async function verifyGroupProgress() {
   const requestId = ++verifyReqId;
   const isCurrent = () => requestId === verifyReqId && currentSplit?.billId === requestedBillId;
   $("btn-verify-group").disabled = true;
+  $("grp-members-list").textContent = "Checking Solana Mainnet finalized receipts...";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
     const res = await fetch("/api/verify-group", {
       method: "POST",
+      signal: controller.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         billId: d.billId,
@@ -516,8 +520,12 @@ async function verifyGroupProgress() {
     const map = new Map((out.members || []).map((m) => [m.memberIndex, m]));
     renderGroupProgress(map, out.historyTruncated);
   } catch (e) {
-    if (isCurrent()) $("grp-members-list").innerHTML = '<div class="err-pill">Verification unavailable: ' + esc(e.message) + '</div>';
+    if (isCurrent()) {
+      const message = controller.signal.aborted ? "Request timed out after 15 seconds. Try again." : e.message;
+      $("grp-members-list").innerHTML = '<div class="err-pill">Verification unavailable: ' + esc(message) + '</div>';
+    }
   } finally {
+    clearTimeout(timeout);
     if (isCurrent()) $("btn-verify-group").disabled = false;
   }
 }
@@ -769,16 +777,24 @@ $("btn-blink").addEventListener("click", async () => {
 
 $("btn-chk").addEventListener("click", async () => {
   const addr = $("chk-addr").value.trim();
+  $("btn-chk").disabled = true;
   $("chk-out").textContent = "Checking Solana Mainnet finalized receipts...";
-  const d = await (await fetch("/api/receipt/" + encodeURIComponent(addr))).json();
-  if (d.error) { $("chk-out").textContent = "Error: " + d.error; return; }
-  $("chk-out").innerHTML =
-    "<div style='margin-bottom:8px'><b>Wallet Balance:</b> " + d.solBalance + " SOL (Finalized Slot #" + esc(d.slot) + ")</div>" +
-    (d.recentTransactions.length
-      ? d.recentTransactions.map((tx) =>
-          '<div class="tx-row"><span class="mono">' + esc(tx.signature.slice(0, 18)) + '...</span><span>' + esc(tx.blockTimeIso || "recent") + '</span><span class="ok-pill">' + esc(tx.status) + '</span><a href="' + esc(tx.explorerUrl) + '" target="_blank" rel="noopener">Solscan →</a></div>'
-        ).join("")
-      : "<div class='sub'>No recent finalized transactions found yet for this wallet.</div>");
+  try {
+    const res = await fetch("/api/receipt/" + encodeURIComponent(addr));
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "HTTP " + res.status);
+    $("chk-out").innerHTML =
+      "<div style='margin-bottom:8px'><b>Wallet Balance:</b> " + d.solBalance + " SOL (Finalized Slot #" + esc(d.slot) + ")</div>" +
+      (d.recentTransactions.length
+        ? d.recentTransactions.map((tx) =>
+            '<div class="tx-row"><span class="mono">' + esc(tx.signature.slice(0, 18)) + '...</span><span>' + esc(tx.blockTimeIso || "recent") + '</span><span class="ok-pill">' + esc(tx.status) + '</span><a href="' + esc(tx.explorerUrl) + '" target="_blank" rel="noopener">Solscan →</a></div>'
+          ).join("")
+        : "<div class='sub'>No recent finalized transactions found yet for this wallet.</div>");
+  } catch (e) {
+    $("chk-out").textContent = "Receipt check unavailable: " + e.message;
+  } finally {
+    $("btn-chk").disabled = false;
+  }
 });
 
 if ($("f-to").value.trim()) updateSplit();

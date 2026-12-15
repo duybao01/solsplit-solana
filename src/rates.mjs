@@ -19,13 +19,14 @@ export const OWNERSHIP_DISCLOSURE =
   "All bill splits, atomic share allocations, fee savings comparisons, and finalized group settlement checks are computed independently by SolSplit, not CoinGecko fields.";
 
 export class UpstreamError extends Error {
-  constructor(message, { status = 503, retryAfter = null, code = "UPSTREAM_ERROR", provider = "CoinGecko" } = {}) {
+  constructor(message, { status = 503, retryAfter = null, code = "UPSTREAM_ERROR", provider = "CoinGecko", authRejected = false } = {}) {
     super(message);
     this.name = "UpstreamError";
     this.status = status;
     this.retryAfter = retryAfter;
     this.code = code;
     this.provider = provider;
+    this.authRejected = authRejected;
   }
 }
 
@@ -261,6 +262,7 @@ export async function fetchCoinGeckoJson(url, headers = {}, { ttlMs = 60_000 } =
     throw new UpstreamError(`CoinGecko HTTP ${res.status} (${host})`, {
       status: 503,
       code: "COINGECKO_RATES_UNAVAILABLE",
+      authRejected: res.status === 401 || res.status === 403,
     });
   }
 
@@ -396,7 +398,8 @@ export async function getLiveMultiCurrencyRates(env = {}) {
     raw = out.data;
     cached = out.cached;
   } catch (err) {
-    if (cfg.tier === "pro" && err?.status !== 429) {
+    if (err?.code === "COINGECKO_REDIRECT_BLOCKED") throw err;
+    if ((cfg.tier === "pro" && err?.status !== 429) || (cfg.tier === "demo" && err?.authRejected)) {
       const out = await fetchCoinGeckoJson(publicUrl, {}, { ttlMs: 120_000 });
       raw = out.data;
       cached = out.cached;
@@ -449,7 +452,7 @@ export async function fetchCustomSolanaTokenRate(mintAddress, env = {}) {
       priceData = (await fetchCoinGeckoJson(`${proBase}${tokenPath}`, cfg.headers, { ttlMs: 60_000 })).data;
       source = "coingecko-pro-onchain";
     } catch (err) {
-      if ([429, 503].includes(err?.status) || err?.code === "COINGECKO_REDIRECT_BLOCKED") throw err;
+      if (!err?.authRejected) throw err;
       priceData = (await fetchCoinGeckoJson(`${publicBase}${tokenPath}`, {}, { ttlMs: 60_000 })).data;
       source = "geckoterminal-public-onchain";
     }
@@ -463,19 +466,19 @@ export async function fetchCustomSolanaTokenRate(mintAddress, env = {}) {
 
   let metadata = null;
   try {
-    const metadataBase = cfg.tier === "pro" ? proBase : publicBase;
-    const m = await fetchCoinGeckoJson(`${metadataBase}/networks/solana/tokens/${encodeURIComponent(mint)}`, cfg.tier === "pro" ? cfg.headers : {}, { ttlMs: 300_000 });
+    const usePro = source === "coingecko-pro-onchain";
+    const metadataBase = usePro ? proBase : publicBase;
+    const m = await fetchCoinGeckoJson(`${metadataBase}/networks/solana/tokens/${encodeURIComponent(mint)}`, usePro ? cfg.headers : {}, { ttlMs: 300_000 });
     metadata = m.data?.data?.attributes;
   } catch { /* Identity is explicitly represented by the verified mint when metadata is unavailable. */ }
 
-  const fxCfg = buildCgConfig(env);
   const currencies = Object.keys(SUPPORTED_CURRENCIES).map((c) => c.toLowerCase()).join(",");
   const fxPath = `/simple/price?ids=usd-coin&vs_currencies=${currencies}`;
   let fx;
   try {
-    fx = (await fetchCoinGeckoJson(`${fxCfg.base}${fxPath}`, fxCfg.headers, { ttlMs: 120_000 })).data?.["usd-coin"];
+    fx = (await fetchCoinGeckoJson(`${cfg.base}${fxPath}`, cfg.headers, { ttlMs: 120_000 })).data?.["usd-coin"];
   } catch (err) {
-    if (fxCfg.tier !== "pro" || [429, 503].includes(err?.status)) throw err;
+    if (cfg.tier === "public" || !err?.authRejected) throw err;
     fx = (await fetchCoinGeckoJson(`https://api.coingecko.com/api/v3${fxPath}`, {}, { ttlMs: 120_000 })).data?.["usd-coin"];
   }
   const rates = {};

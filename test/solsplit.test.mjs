@@ -549,6 +549,7 @@ function setupUi(fetch, search = "") {
   const initialized = runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     document: { getElementById: node, querySelectorAll: () => [] },
     fetch, location: { search, origin: ORIGIN }, URL, URLSearchParams, TextDecoder, atob,
+    AbortController, setTimeout, clearTimeout,
     window: { scrollTo() {} },
   });
   return { html, node, initialized, click: (id) => node(id).handlers.get("click")() };
@@ -1371,6 +1372,77 @@ test("Audit P1 — Solana RPC preserves the highest Retry-After across fallback 
   clearSolanaPayRpcState();
 });
 
+test("Group and wallet receipt checks recover from network and invalid JSON errors", async () => {
+  const split = await computeBillSplit(BILL_INPUT);
+  let fail;
+  const ui = setupUi(async (path) => {
+    if (path.startsWith("/api/fx-history")) return jsonChart();
+    if (path.startsWith("/api/split?")) return Response.json(split);
+    assert.ok(path === "/api/verify-group" || path === "/api/receipt/" + RECIPIENT);
+    return fail();
+  });
+  ui.node("f-to").value = RECIPIENT;
+  ui.node("chk-addr").value = RECIPIENT;
+  await ui.click("btn-calc");
+
+  for (const error of [/Network unavailable/, /JSON/]) {
+    fail = async () => {
+      if (error.source === "Network unavailable") throw new TypeError("Network unavailable");
+      return new Response("invalid JSON");
+    };
+    const group = ui.click("btn-verify-group");
+    assert.equal(ui.node("btn-verify-group").disabled, true);
+    await group;
+    assert.match(ui.node("grp-members-list").innerHTML, /Verification unavailable/);
+    assert.match(ui.node("grp-members-list").innerHTML, error);
+    assert.equal(ui.node("btn-verify-group").disabled, false);
+
+    await ui.click("btn-chk");
+    assert.match(ui.node("chk-out").textContent, /Receipt check unavailable/);
+    assert.match(ui.node("chk-out").textContent, error);
+    assert.equal(ui.node("btn-chk").disabled, false);
+  }
+});
+
+test("A stalled group verification times out and can be retried", async (t) => {
+  const split = await computeBillSplit(BILL_INPUT);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let stalledSignal;
+  const ui = setupUi(async (path, options) => {
+    if (path.startsWith("/api/fx-history")) return jsonChart();
+    if (path.startsWith("/api/split?")) return Response.json(split);
+    assert.equal(path, "/api/verify-group");
+    if (stalledSignal) return Response.json({ members: [] });
+    stalledSignal = options.signal;
+    return new Promise((_, reject) => {
+      stalledSignal.addEventListener("abort", () => reject(stalledSignal.reason), { once: true });
+    });
+  });
+  ui.node("f-to").value = RECIPIENT;
+  await ui.click("btn-calc");
+
+  const verification = ui.click("btn-verify-group");
+  assert.equal(ui.node("btn-verify-group").disabled, true);
+  t.mock.timers.tick(14_999);
+  assert.equal(stalledSignal.aborted, false);
+  t.mock.timers.tick(1);
+  await verification;
+  assert.equal(stalledSignal.aborted, true);
+  assert.match(ui.node("grp-members-list").innerHTML, /Verification unavailable: Request timed out after 15 seconds/);
+  assert.equal(ui.node("btn-verify-group").disabled, false);
+
+  await ui.click("btn-verify-group");
+  assert.equal(ui.node("grp-progress-badge").textContent, "Paid 0/3");
+  assert.doesNotMatch(ui.node("grp-members-list").innerHTML, /timed out/);
+  assert.equal(ui.node("btn-verify-group").disabled, false);
+});
+
+test("GET /favicon.ico returns an empty 204", async () => {
+  const response = await requestWorker("/favicon.ico");
+  assert.equal(response.status, 204);
+  assert.equal(await response.text(), "");
+});
+
 test("Audit #19 — stale split and verification responses cannot overwrite a newer bill", async () => {
   const bill = (billId) => computeBillSplit({ ...BILL_INPUT, billId, title: billId });
   const [a, b] = await Promise.all([bill("Bill-A"), bill("Bill-B")]);
@@ -1632,6 +1704,54 @@ test("Custom mint pricing fails closed, blocks redirects, and derives six curren
     ? Response.json({ data: { attributes: { token_prices: {} } } })
     : Response.json({ "usd-coin": { vnd: 1, eur: 1, gbp: 1, jpy: 1, sgd: 1 } }));
   await assert.rejects(fetchCustomSolanaTokenRate(mint, { COINGECKO_API_KEY: "test", COINGECKO_API_TIER: "pro" }), { code: "COINGECKO_RATES_UNAVAILABLE" });
+});
+
+test("CoinGecko 401/403 falls back to unauthenticated GeckoTerminal and public FX", async (t) => {
+  const mint = SUPPORTED_TOKENS.BONK.mint;
+  let status;
+  let publicStatus;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, { headers, redirect }) => {
+    const { hostname, pathname } = new URL(url);
+    assert.equal(redirect, "manual");
+    if (headers["x-cg-pro-api-key"] || headers["x-cg-demo-api-key"]) {
+      assert.equal(hostname, headers["x-cg-pro-api-key"] ? "pro-api.coingecko.com" : "api.coingecko.com");
+      return new Response(null, { status });
+    }
+    if (publicStatus) return new Response(null, { status: publicStatus });
+    if (hostname === "api.geckoterminal.com") {
+      return Response.json({ data: { attributes: pathname.includes("/token_price/")
+        ? { token_prices: { [mint]: "0.00002" } }
+        : { symbol: "BONK", name: "Bonk" } } });
+    }
+    assert.equal(hostname, "api.coingecko.com");
+    assert.equal(pathname, "/api/v3/simple/price");
+    return Response.json(SAMPLE_PRICES);
+  });
+
+  for (const tier of ["pro", "demo"]) {
+    const env = { COINGECKO_API_KEY: "test", COINGECKO_API_TIER: tier };
+    for (status of [401, 403]) {
+      clearRatesState();
+      const quote = await fetchCustomSolanaTokenRate(mint, env);
+      assert.equal(quote.source, "geckoterminal-public-onchain");
+      assert.equal(quote.symbol, "BONK");
+      assert.equal(quote.rates.VND, 0.00002 * SAMPLE_PRICES["usd-coin"].vnd);
+      assert.equal((await getLiveMultiCurrencyRates(env)).source, "coingecko-public-v3");
+    }
+  }
+
+  const env = { COINGECKO_API_KEY: "test" };
+  clearRatesState();
+  publicStatus = 503;
+  await assert.rejects(fetchCustomSolanaTokenRate(mint, env), { status: 503 });
+  await assert.rejects(getLiveMultiCurrencyRates(env), { status: 503 });
+
+  clearRatesState();
+  status = 302;
+  const before = fetch.mock.callCount();
+  await assert.rejects(getLiveMultiCurrencyRates(env), { code: "COINGECKO_REDIRECT_BLOCKED" });
+  assert.equal(fetch.mock.callCount(), before + 1);
+  clearRatesState();
 });
 
 test("Custom token pricing blocks upstream redirects and reports the longest overlapping Retry-After", async (t) => {
