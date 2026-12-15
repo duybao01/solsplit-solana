@@ -330,6 +330,7 @@ let selectedMemberIndex = 1;
 let currentSplit = null;
 let latestShareUrl = "";
 let splitReqId = 0;
+let simReqId = 0;
 let verifyReqId = 0;
 let simplifyReqId = 0;
 let lastSplitFormKey = null;
@@ -415,6 +416,14 @@ document.querySelectorAll(".preset[data-p]").forEach((p) => {
   });
 });
 
+function selectMember(index) {
+  if (index === selectedMemberIndex) return;
+  selectedMemberIndex = index;
+  simReqId++;
+  $("out-sim").innerHTML = "";
+  renderSelectedMember();
+}
+
 function renderSelectedMember() {
   if (!currentSplit || !currentSplit.members?.length) return;
   const d = currentSplit;
@@ -427,8 +436,7 @@ function renderSelectedMember() {
       d.members.map((x) => '<option value="' + x.memberIndex + '"' +
         (x.memberIndex === selectedMemberIndex ? " selected" : "") + '>' + esc(x.label) + '</option>').join("") + '</select>';
     $("member-select").addEventListener("change", (event) => {
-      selectedMemberIndex = Number(event.target.value);
-      renderSelectedMember();
+      selectMember(Number(event.target.value));
       $("member-select").focus();
     });
   } else {
@@ -437,8 +445,7 @@ function renderSelectedMember() {
     ).join("");
     tabs.querySelectorAll(".member-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        selectedMemberIndex = Number(btn.getAttribute("data-midx"));
-        renderSelectedMember();
+        selectMember(Number(btn.getAttribute("data-midx")));
       });
     });
   }
@@ -517,6 +524,7 @@ async function verifyGroupProgress() {
 
 function resetSplit() {
   splitReqId++;
+  simReqId++;
   verifyReqId++;
   currentSplit = null;
   latestShareUrl = "";
@@ -723,14 +731,40 @@ $("btn-copy").addEventListener("click", async () => {
 });
 
 $("btn-blink").addEventListener("click", async () => {
+  const requestId = ++simReqId;
   if (!currentSplit) return;
-  const m = currentSplit.members.find((x) => x.memberIndex === selectedMemberIndex) || currentSplit.members[0];
-  const requestId = splitReqId;
+  const memberIndex = selectedMemberIndex;
+  const m = currentSplit.members.find((x) => x.memberIndex === memberIndex) || currentSplit.members[0];
   const query = new URL(m.blinkActionUrl).search;
   $("out-sim").innerHTML = "<pre>Compiling real Solana Mainnet transaction and verifying via simulateTransaction...</pre>";
-  const d = await (await fetch("/api/actions/simulate" + query)).json();
-  if (requestId !== splitReqId) return;
-  $("out-sim").innerHTML = "<pre>" + esc(JSON.stringify(d, null, 2)) + "</pre>";
+  let label = "MAINNET SIMULATION FAILED";
+  let color = "var(--red)";
+  let response;
+  let details;
+  try {
+    response = await fetch("/api/actions/simulate" + query);
+    const d = await response.json();
+    if (!d || typeof d !== "object" || Array.isArray(d)) {
+      throw new Error("Expected a JSON object from the simulation endpoint");
+    }
+    if (!response.ok) {
+      throw new Error(typeof d.error === "string" ? d.error : "Simulation endpoint returned an error");
+    }
+    if (d.ok === true) {
+      label = "MAINNET SIMULATION PASS (err: null)";
+      color = "var(--cg)";
+    } else if (d.simulationStatus === "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED") {
+      label = "WIRE VERIFIED (Sample payer may lack funds or a token account)";
+      color = "#92400e";
+    }
+    details = JSON.stringify(d, null, 2);
+  } catch (error) {
+    const status = response && !response.ok ? "HTTP " + response.status + " · " : "";
+    details = status + (error?.message || String(error));
+  }
+  if (requestId !== simReqId || memberIndex !== selectedMemberIndex) return;
+  $("out-sim").innerHTML = '<strong role="status" style="color:' + color + '">' + label + "</strong><pre>" +
+    esc(details) + "</pre>";
 });
 
 $("btn-chk").addEventListener("click", async () => {

@@ -418,6 +418,66 @@ test("5. Fail-closed CoinGecko rates/chart (zero hardcoded fallbacks) + RFC 9110
   await assert.rejects(getToken7dFxHistory("solana", "usd", env), { code: "COINGECKO_RATE_LIMITED" });
 });
 
+const invalidAccountData = { InstructionError: [0, "InvalidAccountData"] };
+
+for (const { name, payer, err, status } of [
+  { name: "sample payer with InvalidAccountData", err: invalidAccountData, status: "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED" },
+  { name: "sample payer with AccountNotFound", err: "AccountNotFound", status: "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED" },
+  { name: "sample payer with InsufficientFunds", err: { InstructionError: [0, "InsufficientFunds"] }, status: "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED" },
+  { name: "sample payer with a non-array InstructionError", err: { InstructionError: { "1": "InvalidAccountData" } }, status: "SIMULATION_FAILED" },
+  { name: "sample payer with an unrelated error", err: "BlockhashNotFound", status: "SIMULATION_FAILED" },
+  { name: "explicit payer with InvalidAccountData", payer: PAYER, err: invalidAccountData, status: "SIMULATION_FAILED" },
+  { name: "passing simulation", err: null, status: "SIMULATION_PASS" },
+]) {
+  test(`GET /api/actions/simulate reports ${name} without masking RPC results`, async (t) => {
+    clearRatesState();
+    clearSolanaPayRpcState();
+    const { mint, decimals } = SUPPORTED_TOKENS.BONK;
+    let simulatedPayer;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      if (String(url).includes("coingecko.com")) return Response.json(SAMPLE_PRICES);
+      const call = JSON.parse(init.body);
+      switch (call.method) {
+        case "getGenesisHash":
+          return Response.json(rpcResponse(call, SOLANA_MAINNET_GENESIS_HASH));
+        case "getAccountInfo":
+          return Response.json(rpcResponse(call, {
+            value: call.params[0] === mint
+              ? { owner: SPL_TOKEN_PROGRAM_ID, data: { parsed: { type: "mint", info: { decimals, isInitialized: true, supply: "1000000000" } } } }
+              : { owner: SPL_TOKEN_PROGRAM_ID },
+          }));
+        case "getLatestBlockhash":
+          return Response.json(rpcResponse(call, { value: { blockhash: SYSTEM_PROGRAM_ID } }));
+        case "simulateTransaction":
+          simulatedPayer = parseLegacyTransaction(call.params[0]).accountKeys[0];
+          return Response.json(rpcResponse(call, { value: { err } }));
+      }
+      assert.fail(`Unexpected RPC method: ${call.method}`);
+    });
+
+    const url = new URL("/api/actions/simulate", ORIGIN);
+    url.search = new URLSearchParams({ to: RECIPIENT, total: "10", people: "2", cur: "USD", token: "BONK" });
+    if (payer !== undefined) url.searchParams.set("payer", payer);
+    const response = await worker.fetch(new Request(url), {
+      COINGECKO_API_KEY: "pro-key", COINGECKO_API_TIER: "pro", HELIUS_MAINNET_RPC: "https://rpc.example.test",
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.ok, err === null);
+    assert.equal(result.wireVerified, true);
+    assert.equal(result.usingSamplePayer, payer === undefined);
+    assert.equal(result.simulationStatus, status);
+    assert.deepEqual(result.mainnetSimulation.simulation.err, err);
+    assert.equal(result.mainnetSimulation.simulation.ok, err === null);
+    assert.equal(simulatedPayer, payer ?? PAYER);
+    if (status === "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED") {
+      assert.match(result.simulationNote, /read-only sample payer.+\?payer=<WALLET>/);
+    } else {
+      assert.equal(result.simulationNote, undefined);
+    }
+  });
+}
+
 test("6. fetchCoinGeckoJson enforces RFC 9110 Retry-After cooldowns per hostname", async (t) => {
   clearRatesState();
   const now = Date.parse("2026-12-14T15:00:00Z");
@@ -460,6 +520,13 @@ function setupUi(fetch, search = "") {
     value: "", innerHTML: "", textContent: "", style: {}, handlers: new Map(),
     addEventListener(event, handler) { this.handlers.set(event, handler); },
     querySelectorAll(selector) {
+      if (selector === ".member-tab") {
+        return [...this.innerHTML.matchAll(/data-midx="(\d+)"/g)].map(([, index]) => {
+          const button = node("member-tab-" + index);
+          button.getAttribute = () => index;
+          return button;
+        });
+      }
       if (selector === "button[data-leg-idx]") {
         return [...this.innerHTML.matchAll(/data-leg-idx="(\d+)"/g)].map(([, index]) => {
           const button = node("leg-" + index);
@@ -494,6 +561,100 @@ function jsonChart() {
 function rpcResponse(call, result) {
   return { jsonrpc: "2.0", id: call.id, result };
 }
+
+for (const peopleCount of [3, 13]) {
+  test(`UI simulation ignores a late member 1 PASS after member 2 fails (${peopleCount} shares)`, async () => {
+    const split = await computeBillSplit({ ...BILL_INPUT, peopleCount });
+    const first = Promise.withResolvers();
+    const requestedMembers = [];
+    const ui = setupUi(async (path) => {
+      if (path.startsWith("/api/split?")) return Response.json(split);
+      if (path.startsWith("/api/fx-history?")) return jsonChart();
+      assert.match(path, /^\/api\/actions\/simulate\?/);
+      const member = new URL(path, ORIGIN).searchParams.get("member");
+      requestedMembers.push(member);
+      return member === "1" ? first.promise : Response.json({ ok: false, error: "Member 2 failed" });
+    });
+    ui.node("f-to").value = RECIPIENT;
+    ui.node("f-people").value = String(peopleCount);
+    await ui.click("btn-calc");
+    const oldClick = ui.click("btn-blink");
+    const output = ui.node("out-sim");
+    assert.match(output.innerHTML, /Compiling/);
+    if (peopleCount > 12) {
+      ui.node("member-select").handlers.get("change")({ target: { value: "2" } });
+    } else {
+      ui.click("member-tab-2");
+    }
+    assert.equal(output.innerHTML, "");
+    await ui.click("btn-blink");
+    assert.deepEqual(requestedMembers, ["1", "2"]);
+    const failedOutput = output.innerHTML;
+    assert.match(failedOutput, /MAINNET SIMULATION FAILED/);
+    assert.match(failedOutput, /Member 2 failed/);
+    first.resolve(Response.json({ ok: true }));
+    await oldClick;
+    assert.equal(output.innerHTML, failedOutput);
+  });
+}
+
+test("UI simulation invalidates an earlier click for the same member and on split update", async () => {
+  const split = await computeBillSplit(BILL_INPUT);
+  const pending = [];
+  const ui = setupUi(async (path) => {
+    if (path.startsWith("/api/split?")) return Response.json(split);
+    if (path.startsWith("/api/fx-history?")) return jsonChart();
+    assert.match(path, /^\/api\/actions\/simulate\?/);
+    const request = Promise.withResolvers();
+    pending.push(request);
+    return request.promise;
+  });
+  ui.node("f-to").value = RECIPIENT;
+  await ui.click("btn-calc");
+  const oldClick = ui.click("btn-blink");
+  const newClick = ui.click("btn-blink");
+  pending[1].resolve(Response.json({ ok: true }));
+  await newClick;
+  const output = ui.node("out-sim");
+  const passedOutput = output.innerHTML;
+  assert.match(passedOutput, /MAINNET SIMULATION PASS/);
+  pending[0].reject(new Error("Late network failure"));
+  await oldClick;
+  assert.equal(output.innerHTML, passedOutput);
+
+  const preUpdateClick = ui.click("btn-blink");
+  await ui.click("btn-calc");
+  pending[2].resolve(Response.json({ ok: true }));
+  await preUpdateClick;
+  assert.equal(output.innerHTML, "");
+});
+
+test("UI simulation renders escaped errors for non-JSON HTTP 502 and invalid JSON payloads", async () => {
+  const split = await computeBillSplit(BILL_INPUT);
+  const cases = [
+    [new Response("<h1>Bad Gateway</h1>", { status: 502 }), /HTTP 502/],
+    [Response.json(null), /Expected a JSON object/],
+    [Response.json("not an object"), /Expected a JSON object/],
+    [Response.json([], { status: 200 }), /Expected a JSON object/],
+    [Response.json({ ok: true, error: "<b>Unavailable</b>" }, { status: 503 }), /HTTP 503.*&lt;b&gt;Unavailable&lt;\/b&gt;/],
+  ];
+  let nextResponse = 0;
+  const ui = setupUi(async (path) => {
+    if (path.startsWith("/api/split?")) return Response.json(split);
+    if (path.startsWith("/api/fx-history?")) return jsonChart();
+    assert.match(path, /^\/api\/actions\/simulate\?/);
+    return cases[nextResponse++][0];
+  });
+  ui.node("f-to").value = RECIPIENT;
+  await ui.click("btn-calc");
+  for (const [, expected] of cases) {
+    await ui.click("btn-blink");
+    const { innerHTML } = ui.node("out-sim");
+    assert.match(innerHTML, /color:var\(--red\)">MAINNET SIMULATION FAILED/);
+    assert.match(innerHTML, expected);
+    assert.doesNotMatch(innerHTML, /Compiling|<h1>|<b>/);
+  }
+});
 
 test("Audit #1 — blank landing page waits for a wallet or an explicit demo click", async () => {
   const requested = [];

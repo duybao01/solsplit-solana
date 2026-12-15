@@ -71,6 +71,7 @@ function errorRes(err, extra = {}) {
 // Distinct read-only Mainnet sample wallets strictly for `/api/actions/simulate` when caller omits `payer`
 const SIM_SAMPLE_PAYER = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 const SIM_SAMPLE_RECIPIENT = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const SAMPLE_PAYER_FUNDING_ERRORS = ["InvalidAccountData", "AccountNotFound", "InsufficientFunds"];
 
 function requireSplitQueryParams(url) {
   const to = url.searchParams.get("to");
@@ -400,7 +401,9 @@ export default {
 
       if (path === "/api/actions/simulate" && request.method === "GET") {
         const params = requireSplitQueryParams(url);
-        const payer = (url.searchParams.get("payer") || (params.recipient === SIM_SAMPLE_PAYER ? SIM_SAMPLE_RECIPIENT : SIM_SAMPLE_PAYER)).trim();
+        const payerParam = url.searchParams.get("payer");
+        const usingSamplePayer = payerParam === null;
+        const payer = (payerParam ?? (params.recipient === SIM_SAMPLE_PAYER ? SIM_SAMPLE_RECIPIENT : SIM_SAMPLE_PAYER)).trim();
         if (!isValidSolanaAddress(payer)) {
           throw new UpstreamError("Invalid Solana `payer` address", { status: 400, code: "INVALID_ADDRESS" });
         }
@@ -425,9 +428,24 @@ export default {
           env,
         });
         const decoded = parseLegacyTransaction(built.transactionBase64);
+        const wireVerified = true;
+        const simulationError = built.simulation?.err;
+        const ok = simulationError === null;
+        const instructionError = simulationError?.InstructionError;
+        const errorKind = Array.isArray(instructionError) ? instructionError[1] : simulationError;
+        const samplePayerUnfunded = wireVerified && usingSamplePayer && !ok && SAMPLE_PAYER_FUNDING_ERRORS.includes(errorKind);
+        let simulationStatus = "SIMULATION_FAILED";
+        if (ok) simulationStatus = "SIMULATION_PASS";
+        else if (samplePayerUnfunded) simulationStatus = "WIRE_VERIFIED_SAMPLE_PAYER_UNFUNDED";
+        const fundingRequirement = built.mint ? "a funded token account (ATA) and enough SOL for fees" : "enough SOL for the payment and fees";
         return json({
-          ok: built.simulation?.err === null,
-          wireVerified: true,
+          ok,
+          wireVerified,
+          usingSamplePayer,
+          simulationStatus,
+          ...(samplePayerUnfunded && {
+            simulationNote: `Transaction wire format verified using a Mainnet blockhash (${built.transferType}). This error can occur when the read-only sample payer lacks ${fundingRequirement}. Pass ?payer=<WALLET> with a funded wallet to simulate its balance.`,
+          }),
           billId: split.billId,
           member: sel.member.memberIndex,
           reference: sel.reference,
