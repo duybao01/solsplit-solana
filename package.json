@@ -1,12 +1,14 @@
 {
   "name": "solsplit-solana",
-  "version": "1.0.0",
-  "description": "Zero-jargon global bill split, multi-currency Solana Pay QR & Solana Blinks consumer companion powered by live CoinGecko API.",
+  "version": "6.1.0",
+  "description": "Zero-jargon global group bill split with exact BigInt atomic shares, per-member Solana Pay references, real SPL Token TransferChecked Blinks v2.1.3, and finalized duplicate-proof settlement tracking powered by CoinGecko API.",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/solsplit.test.mjs",
+    "test:live": "node --test test/live-settlement.test.mjs",
+    "test:all": "node --test test/solsplit.test.mjs && node --test test/live-settlement.test.mjs",
     "dev": "npx wrangler dev",
-    "deploy": "npx wrangler deploy"
+    "deploy": "status=$(git status --porcelain --untracked-files=all) && (test -z \"$status\" || { echo 'Deploy blocked: git working tree is dirty' >&2; exit 1; }) && build_commit=$(git rev-parse --short=7 HEAD) && npx wrangler deploy --var \"BUILD_COMMIT:$build_commit\""
   },
   "dependencies": {
     "qrcode-generator": "^1.4.4"
@@ -14,6 +16,8 @@
   "keywords": [
     "solana",
     "solana-pay",
+    "spl-token",
+    "transfer-checked",
     "blinks",
     "coingecko",
     "consumer-app",

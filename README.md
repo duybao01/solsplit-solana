@@ -1,90 +1,85 @@
-# SolSplit v6.0 APEX
+# SolSplit v6.1 — Zero-Jargon Global Group Bill Split with Live CoinGecko FX & Real SPL `TransferChecked` Solana Pay
 
-> **Zero-Jargon Global Bill Split — Compact Shareable `?bill=` Base64 Invite Links, Live CoinGecko Pro 7D FX Volatility Shield, Multi-Payer Debt Simplifier & Solana Pay QR + Blinks**
-> Built for **Long Tail: A CoinGecko API Hackathon on Solana (Track: Consumer Apps)**.
+> Built for **Long Tail: a CoinGecko API Hackathon on Solana** (Track: **Consumer Apps**).
+> Live Production App: **https://solsplit-solana.tranduybaocloud2026.workers.dev**
+> Solana Actions Manifest: `https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json`
 
-[![SolSplit CI](https://github.com/duybao01/solsplit-solana/actions/workflows/ci.yml/badge.svg)](https://github.com/duybao01/solsplit-solana/actions/workflows/ci.yml)
-[![Live Consumer App](https://img.shields.io/badge/Live_App-SolSplit_on_Cloudflare-0d9488)](https://solsplit-solana.tranduybaocloud2026.workers.dev)
-[![Try Solana Blink](https://img.shields.io/badge/Solana_Blink-dial.to_Preview-9945FF)](https://dial.to/?action=solana-action:https%3A%2F%2Fsolsplit-solana.tranduybaocloud2026.workers.dev%2Fapi%2Factions%2Fpay)
-[![Demo Video](https://img.shields.io/badge/Video_Demo-YouTube_1080p_%281:45%29-FF0000?logo=youtube)](https://youtu.be/YoKJlNrI-Mc)
-[![Solana Pay & Blinks](https://img.shields.io/badge/Solana_Pay_+_Blinks-v2.1.3_Mainnet_Verified-f97316)](https://solsplit-solana.tranduybaocloud2026.workers.dev/actions.json)
-[![Data by CoinGecko](https://img.shields.io/badge/Data_Provided_By-CoinGecko-8DC63F)](https://www.coingecko.com)
-
-![SolSplit v6.0 APEX — Warm-Light Consumer Bill Split, Live Solana Pay QR & 7D FX Shield](screenshots/solsplit-v6-dashboard.png)
-
-**Live Consumer App:** https://solsplit-solana.tranduybaocloud2026.workers.dev · **Demo Video (1080p):** https://youtu.be/YoKJlNrI-Mc
+**Data Attribution:** Live multi-currency FX rates and 7-day token volatility charts are powered by [CoinGecko API](https://www.coingecko.com/en/api).
+**Ownership Disclosure:** *All bill splits, atomic share allocations, fee savings comparisons, and finalized group settlement checks are computed independently by SolSplit, not CoinGecko fields.*
 
 ---
 
-## Why SolSplit? (Built So Anyone New to Crypto Can Use It in 5 Seconds)
+## 1. Problem & Solution
 
-Splitting dinner, group Airbnb trips, or cross-border freelance bills across friends in Vietnam, Singapore, Europe, Japan, and the US usually means 4%+ card FX markups, confusing bank wire details, or manual calculator math to figure out how much `1,200,000 VND` is in **USDC** or **SOL**.
+Splitting international dinner, travel, or group expenses across friends using bank transfers or cards costs ~4.2% + $0.30 in cross-border FX markups — while typical crypto split demos fail consumers in four ways:
+1. **Fake Fallback Prices & Silent Defaults:** Hardcoding static USD/FX tables or silently swapping an invalid recipient wallet for a demo address risks sending money to the wrong wallet at stale prices.
+2. **Rounding Drift:** Splitting `$10.00 / 3` with floating-point rounding loses or creates atomic units so group shares no longer sum to the bill total.
+3. **Memo-Only SPL Blinks:** Emitting a zero-value SPL Memo transaction for `USDC`/`USDT`/`JUP`/`BONK` moves zero tokens.
+4. **No Group Settlement Tracking:** One-off QR codes cannot tell who paid or prevent two people from claiming the same receipt.
 
-**SolSplit** removes every trace of crypto friction:
-1. Pick a familiar local currency (**USD, VND, EUR, GBP, JPY, SGD**), type the bill amount and number of people (or tap a 1-click preset like *"Saigon Dinner · 1,200,000₫ ÷ 4"*).
-2. Choose any supported Solana payout token (**USDC, SOL, USDT, JUP, BONK, PYTH**) with beginner-friendly stability guidance.
-3. Instantly get:
-   - A **scannable pure-SVG Solana Pay QR Code** (`solana:<address>?amount=...&spl-token=...`) ready for Phantom or Solflare Mobile.
-   - A **1-click Shareable Payment Link** (`/?title=...&cur=VND&total=1200000&people=4&token=USDC&to=...`) that preloads the exact receipt for friends.
-   - An **executable Solana Action / Blink** (`/api/actions/pay`) to settle directly from chat or social feeds.
-   - A **plain-English Solana Mainnet Receipt Checker** showing confirmed arrival and Solscan links.
-
----
-
-## Live Screenshots
-
-### 1. Multi-Currency Bill Split (`1,200,000 VND ÷ 4 = 11.55 USDC / person`) + Pure-SVG Solana Pay QR & Fee Savings
-![SolSplit VND to USDC QR](screenshots/01-solsplit-vnd-qr.png)
-
-### 2. Group Travel Split (`$640 USD + 5% tip ÷ 4` in Native `SOL`)
-![SolSplit USD to SOL](screenshots/02-solsplit-usd-sol.png)
-
-### 3. Cross-Border Freelance Invoice (`€250 EUR` settled in `JUP` via Solana Pay & Blinks)
-![SolSplit EUR to JUP](screenshots/03-solsplit-eur-jup.png)
+**SolSplit v6.1** solves all four with zero crypto jargon:
+- **Strictly Fail-Closed CoinGecko FX:** Zero hardcoded USD/VND/EUR/GBP/JPY/SGD rates and zero synthetic flat 7-day curves. Missing/rate-limited CoinGecko responses return transparent `429`/`503` errors with RFC 9110 `Retry-After` cooldowns. Invalid wallets or inputs return strict HTTP `400`.
+- **Exact `BigInt` Atomic-Unit Conservation:** Every group bill is split in exact token atomic units (`BigInt`, e.g. `10,000,000` USDC micro-units ÷ `3` = `3,333,334` + `3,333,333` + `3,333,333`), disclosing `+1` remainder units transparently so shares ALWAYS sum exactly to the total.
+- **Per-Member Solana Pay `reference` + Real SPL Token `TransferChecked` Blinks:** Each friend gets a deterministic unique 32-byte `reference` pubkey, Solana Pay QR SVG, and Mainnet Blink (`LinkedAction.type = "transaction"`) that builds either a native `SystemProgram.Transfer` OR a pure-JS Ed25519 ATA-derived **SPL Token `TransferChecked` (opcode `12`)** with automatic `CreateAssociatedTokenAccountIdempotent` when the recipient's ATA does not yet exist.
+- **Finalized Duplicate-Proof Group Progress Tracker (`Paid X/Y`):** `POST /api/verify-group` queries Solana Mainnet `finalized` transactions per member `reference`, enforcing `meta.err === null`, exact `recipient`, exact `mint`, `observedAtomic >= expectedAtomic`, and a strict duplicate-signature lock (1 tx signature can never settle 2 members).
 
 ---
 
-## How CoinGecko API Is Used
+## 2. CoinGecko API Integration
 
-*Live crypto and fiat conversion data provided by [CoinGecko](https://www.coingecko.com).*
-
-`src/rates.mjs` queries CoinGecko API v3 (`GET /api/v3/simple/price?ids=solana,usd-coin,tether,jupiter-exchange-solana,bonk,pyth-network&vs_currencies=usd,vnd,eur,gbp,jpy,sgd&include_24hr_change=true`), supporting **CoinGecko Analyst/Pro (`x-cg-pro-api-key`)**, **Demo (`x-cg-demo-api-key`)**, and public fallback with 180s caching:
-- Converts 6 local currencies into exact per-person Solana token amounts in real time.
-- Displays live 24h market change context so beginners see why stablecoins (`USDC`/`USDT`) stay fixed while `SOL`/`JUP`/`BONK` fluctuate.
-- Calculates exact **Traditional Cross-Border Card FX Fee (~4.2% + $0.30) vs. Solana Network Fee (~$0.00025)** savings using live SOL/USD pricing.
+| Endpoint | Purpose |
+| :--- | :--- |
+| `/api/v3/simple/price?ids=usd-coin,solana,tether,jupiter-exchange-solana,bonk,pyth-network&vs_currencies=usd,vnd,eur,gbp,jpy,sgd&include_24hr_change=true` | Live 6-fiat × 6-Solana-token conversion matrix (Pro/Demo/Public, zero hardcoded prices) |
+| `/api/v3/coins/{id}/market_chart?vs_currency={fiat}&days=7` | 7-day FX volatility shield recommending USDC vs volatile tokens |
 
 ---
 
-## How Solana Is Used
+## 3. Solana Mainnet Integration
 
-`src/solana-pay.mjs` and `src/split-engine.mjs` integrate directly with Solana Mainnet:
-1. **Spec-Compliant Solana Pay Transfer Request URIs & Pure-SVG QR Codes:** Automatically attaches exact SPL mint parameters (`EPjFWdd5...` for USDC, `Es9vMFrz...` for USDT, `JUPyiwrY...` for JUP, `DezXAZ8z...` for BONK, `HZ1JovNi...` for PYTH) or native SOL transfer amounts.
-2. **Spec-Compliant Solana Actions / Blinks (`v2.1.3`):** Exposes `/actions.json`, `GET/POST /api/actions/pay`, and `GET /api/actions/simulate`, constructing pure-JS unsigned **SystemProgram Transfer + SPL Memo v2** wire transactions verified live via Solana Mainnet `simulateTransaction` (`err: null`).
-3. **Plain-English Mainnet Settlement Verifier (`GET /api/receipt/:address`):** Calls `getBalance` and `getSignaturesForAddress` on Solana Mainnet RPC so non-technical users can verify their friend's payment arrived on-chain.
+- **Solana Mainnet RPC (`HELIUS_MAINNET_RPC` / `SOLANA_MAINNET_RPC`):**
+  - Verifies Mainnet genesis hash (`5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`).
+  - Inspects SPL mint owner (`Tokenkeg...` vs `TokenzQd...`) and live on-chain decimals.
+  - Derives payer & recipient Associated Token Accounts in pure JS (Ed25519 curve check `GF(2^255 - 19)`) with zero native dependencies.
+  - Checks if recipient ATA exists and prepends `CreateAssociatedTokenAccountIdempotent` (`ATokenGP...`, opcode `1`) when absent.
+  - Emits real **SPL Token `TransferChecked` (opcode `12`)** or `SystemProgram.Transfer` with read-only Solana Pay `reference` key + `SPL Memo v2` receipt tag.
+  - Reconciles group payments at `commitment: "finalized"` using pre/post lamport and SPL token balance deltas.
+- **Solana Actions / Blinks v2.1.3 (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`):**
+  - `/actions.json`, `GET/POST /api/actions/pay`, `GET /api/actions/simulate`.
 
 ---
 
-## Run Locally in 30 Seconds
+## 4. Architecture & Consumer UX
+
+- **Zero-Jargon Consumer Flow:** Pick currency (`VND`/`USD`/`EUR`/`GBP`/`JPY`/`SGD`), bill total, number of friends, and settlement token (`USDC`/`SOL`/`USDT`/`JUP`/`BONK`/`PYTH`) -> share one compact link -> track `Paid X/Y` live!
+- **Accurate Fee Savings:** Displays both per-person savings (`perPersonSavingsUsd`) on an individual share AND total group savings (`groupSavingsUsd`) separately.
+- **Group Trip Debt Simplifier:** Uses exact minor-unit math to minimize transfers for up to 16 active net balances. Larger groups use a subset-reduction heuristic.
+
+---
+
+## 5. Local Setup & Verification
 
 ```bash
-git clone https://github.com/duybao01/solsplit-solana.git
-cd solsplit-solana
-npm install
-cp .env.example .env
-# Optional: add your CoinGecko Hackathon Analyst API key (https://tally.so/r/4arjxO)
+npm ci
 
-# Run unit + live CoinGecko & Solana Mainnet simulation tests
-node --test test/solsplit.test.mjs
+# 1. Run deterministic unit, wire-decoding & fail-closed suite
+npm test
 
-# Deploy to Cloudflare Workers
-npx wrangler secret put COINGECKO_API_KEY
-npx wrangler deploy
+# 2. Run live CoinGecko + Solana Mainnet SPL TransferChecked & settlement suite
+npm run test:live
+
+# 3. Run full suite
+npm run test:all
+
+# 4. Deploy to Cloudflare Workers with buildCommit tagging
+npm run deploy
 ```
 
-## Built Since December 1, 2026
-
-100% of this project was built fresh from scratch on **December 2, 2026** for the **Consumer Apps** track of *Long Tail: A CoinGecko API Hackathon on Solana*.
-
-## Attribution & License
-- Crypto & fiat pricing data provided by **[CoinGecko](https://www.coingecko.com)**.
-- Released under the **MIT License**.
+### Live Endpoints
+- `GET /health` — Service version (`6.1.0`), `failClosed: true`, `buildCommit`, `ownershipDisclosure`
+- `GET /api/rates` — Fail-closed live CoinGecko multi-currency matrix
+- `GET /api/fx-history?token=SOL&cur=USD` — Fail-closed 7-day CoinGecko FX volatility shield
+- `GET /api/split?title=...&cur=VND&total=1000000&people=3&token=USDC&to=<WALLET>` — Exact `BigInt` atomic split + per-member references, QR SVGs & Blinks
+- `POST /api/verify-group` — Finalized group settlement verifier (`Paid X/Y`). Send `expectedAtomic` as a decimal string. On RPCs without batch support, large groups share a wallet or token-account history lookup. `historyTruncated: true` indicates that the 45-subrequest budget limited automatic discovery.
+- `POST /api/simplify-group` — Exact minimum transfers for up to 16 active net balances. Larger groups use a subset-reduction heuristic.
+- `GET/POST /api/actions/pay` & `GET /api/actions/simulate` — Real SPL `TransferChecked` & SOL Transfer Blinks v2.1.3
+- `GET /api/receipt/:address` — Finalized wallet receipt checker

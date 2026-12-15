@@ -1,113 +1,63 @@
 /**
- * CoinGecko Multi-Currency FX & Solana Token Pricing Engine for SolSplit.
- * Supports CoinGecko Pro/Analyst (`x-cg-pro-api-key`), Demo (`x-cg-demo-api-key`),
- * and zero-key public CoinGecko v3 with 180s in-memory caching.
+ * CoinGecko Multi-Currency FX & Solana Token Pricing Engine for SolSplit v6.1.
+ * - ZERO hardcoded fallback prices, ZERO synthetic flat charts.
+ * - Plain-value short-TTL cache only (zero cross-request Promise sharing).
+ * - Per-hostname RFC 9110 Retry-After cooldowns on HTTP 429 / 503.
  *
- * Attribution: Data provided by CoinGecko (https://www.coingecko.com)
+ * Attribution: Data provided by CoinGecko (https://www.coingecko.com/en/api)
  */
 
-const UA = "SolSplitConsumer/1.0 (+https://github.com/duybao01/solsplit-solana)";
+const UA = "SolSplitConsumer/6.1 (+https://github.com/duybao01/solsplit-solana)";
 
-export const COINGECKO_ATTRIBUTION = {
+export const COINGECKO_ATTRIBUTION = Object.freeze({
   provider: "CoinGecko",
-  text: "Powered by CoinGecko API",
+  text: "Data provided by CoinGecko",
   url: "https://www.coingecko.com/en/api",
-};
+});
 
-/**
- * Fetch 7-day historical market chart from CoinGecko (`/coins/{id}/market_chart`)
- * to quantify FX volatility & advise consumers whether to settle in USDC vs SOL.
- */
-export async function getToken7dFxHistory(coinId = "solana", vsCurrency = "usd", env = {}) {
-  const cfg = buildCgConfig(env);
-  const vs = String(vsCurrency || "usd").toLowerCase();
-  const cid = String(coinId || "solana").toLowerCase();
-  const url = `${cfg.base}/coins/${encodeURIComponent(cid)}/market_chart?vs_currency=${encodeURIComponent(vs)}&days=7`;
-  try {
-    const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": UA, ...cfg.headers },
-      signal: AbortSignal.timeout(8_500),
-    });
-    if (!res.ok) throw new Error(`CoinGecko market_chart HTTP ${res.status}`);
-    const raw = await res.json();
-    const pts = (raw.prices || []).map((p) => Number(p[1])).filter((n) => Number.isFinite(n) && n > 0);
-    if (pts.length < 2) throw new Error("Insufficient chart points");
-    const sampled = [];
-    const step = Math.max(1, Math.floor(pts.length / 28));
-    for (let i = 0; i < pts.length; i += step) sampled.push(pts[i]);
-    if (sampled[sampled.length - 1] !== pts[pts.length - 1]) sampled.push(pts[pts.length - 1]);
-    const minPx = Math.min(...pts);
-    const maxPx = Math.max(...pts);
-    const firstPx = pts[0];
-    const lastPx = pts[pts.length - 1];
-    const swingPct = Number((((maxPx - minPx) / minPx) * 100).toFixed(2));
-    const change7dPct = Number((((lastPx - firstPx) / firstPx) * 100).toFixed(2));
-    const volatilityTier = swingPct < 1.5 ? "STABLE" : swingPct < 8 ? "MODERATE" : "HIGH";
-    const recommendation =
-      cid === "usd-coin" || cid === "tether"
-        ? "Stablecoin settlement — virtually 0% crypto price drift over 7 days."
-        : volatilityTier === "HIGH"
-          ? `${cid.toUpperCase()} swung ${swingPct}% over 7d — consider settling large group bills in USDC to avoid FX drift.`
-          : `${cid.toUpperCase()} had ${swingPct}% 7d range (${change7dPct >= 0 ? "+" : ""}${change7dPct}% net) — smooth for fast native Solana Pay splits.`;
-    return {
-      coinId: cid,
-      vsCurrency: vs.toUpperCase(),
-      source: cfg.tier === "pro" ? "coingecko-pro-market-chart" : "coingecko-v3-market-chart",
-      points: sampled,
-      minPx,
-      maxPx,
-      lastPx,
-      swingPct,
-      change7dPct,
-      volatilityTier,
-      recommendation,
-      attribution: COINGECKO_ATTRIBUTION,
-    };
-  } catch (err) {
-    return {
-      coinId: cid,
-      vsCurrency: vs.toUpperCase(),
-      source: "fallback-synthetic-flat",
-      points: [1, 1, 1, 1, 1],
-      swingPct: 0,
-      change7dPct: 0,
-      volatilityTier: "STABLE",
-      recommendation: "Live CoinGecko spot pricing active; 7d chart temporarily rate-limited on this IP.",
-      error: String(err?.message || err),
-      attribution: COINGECKO_ATTRIBUTION,
-    };
+export const OWNERSHIP_DISCLOSURE =
+  "All bill splits, atomic share allocations, fee savings comparisons, and finalized group settlement checks are computed independently by SolSplit, not CoinGecko fields.";
+
+export class UpstreamError extends Error {
+  constructor(message, { status = 503, retryAfter = null, code = "UPSTREAM_ERROR", provider = "CoinGecko" } = {}) {
+    super(message);
+    this.name = "UpstreamError";
+    this.status = status;
+    this.retryAfter = retryAfter;
+    this.code = code;
+    this.provider = provider;
   }
 }
 
-export const SUPPORTED_CURRENCIES = {
-  USD: { code: "USD", symbol: "$", name: "US Dollar", decimals: 2 },
-  VND: { code: "VND", symbol: "₫", name: "Vietnamese Dong", decimals: 0 },
-  EUR: { code: "EUR", symbol: "€", name: "Euro", decimals: 2 },
-  GBP: { code: "GBP", symbol: "£", name: "British Pound", decimals: 2 },
-  JPY: { code: "JPY", symbol: "¥", name: "Japanese Yen", decimals: 0 },
-  SGD: { code: "SGD", symbol: "S$", name: "Singapore Dollar", decimals: 2 },
-};
+export const SUPPORTED_CURRENCIES = Object.freeze({
+  USD: Object.freeze({ code: "USD", symbol: "$", name: "US Dollar", decimals: 2 }),
+  VND: Object.freeze({ code: "VND", symbol: "₫", name: "Vietnamese Dong", decimals: 0 }),
+  EUR: Object.freeze({ code: "EUR", symbol: "€", name: "Euro", decimals: 2 }),
+  GBP: Object.freeze({ code: "GBP", symbol: "£", name: "British Pound", decimals: 2 }),
+  JPY: Object.freeze({ code: "JPY", symbol: "¥", name: "Japanese Yen", decimals: 0 }),
+  SGD: Object.freeze({ code: "SGD", symbol: "S$", name: "Singapore Dollar", decimals: 2 }),
+});
 
-export const SUPPORTED_TOKENS = {
-  USDC: {
+export const SUPPORTED_TOKENS = Object.freeze({
+  USDC: Object.freeze({
     symbol: "USDC",
     name: "USD Coin",
     coingeckoId: "usd-coin",
     mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     decimals: 6,
     isStable: true,
-    beginnerTip: "Best for everyday bills — stays pegged to $1.00.",
-  },
-  SOL: {
+    beginnerTip: "Best for everyday bills — stays pegged near $1.00.",
+  }),
+  SOL: Object.freeze({
     symbol: "SOL",
     name: "Solana",
     coingeckoId: "solana",
-    mint: null, // Native SOL
+    mint: null,
     decimals: 9,
     isStable: false,
-    beginnerTip: "Native Solana token — instant settlement, ~$0.00025 fee.",
-  },
-  USDT: {
+    beginnerTip: "Native Solana token — instant settlement, fraction-of-a-cent network fee.",
+  }),
+  USDT: Object.freeze({
     symbol: "USDT",
     name: "Tether USD",
     coingeckoId: "tether",
@@ -115,41 +65,133 @@ export const SUPPORTED_TOKENS = {
     decimals: 6,
     isStable: true,
     beginnerTip: "Widely held USD stablecoin on Solana.",
-  },
-  JUP: {
+  }),
+  JUP: Object.freeze({
     symbol: "JUP",
     name: "Jupiter",
     coingeckoId: "jupiter-exchange-solana",
     mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
     decimals: 6,
     isStable: false,
-    beginnerTip: "Solana DeFi token — live price refreshed via CoinGecko.",
-  },
-  BONK: {
+    beginnerTip: "Solana DeFi token — live rate refreshed via CoinGecko.",
+  }),
+  BONK: Object.freeze({
     symbol: "BONK",
     name: "Bonk",
     coingeckoId: "bonk",
     mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     decimals: 5,
     isStable: false,
-    beginnerTip: "Community memecoin — fun for casual friend splits.",
-  },
-  PYTH: {
+    beginnerTip: "Community token — live rate refreshed via CoinGecko.",
+  }),
+  PYTH: Object.freeze({
     symbol: "PYTH",
     name: "Pyth Network",
     coingeckoId: "pyth-network",
     mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",
     decimals: 6,
     isStable: false,
-    beginnerTip: "Solana oracle token — live CoinGecko market pricing.",
-  },
-};
+    beginnerTip: "Solana oracle token — live rate refreshed via CoinGecko.",
+  }),
+});
 
-let cacheEntry = null;
+const valueCache = new Map();
+const hostCooldownUntil = new Map();
 
-function buildCgConfig(env = {}) {
-  const apiKey = String(env.COINGECKO_API_KEY || "").trim();
-  const rawTier = String(env.COINGECKO_API_TIER || "").trim().toLowerCase();
+export function clearRatesState() {
+  valueCache.clear();
+  hostCooldownUntil.clear();
+}
+
+export function parseObservedNumber(value) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+const HTTP_DATE_MONTHS = new Map([
+  ["Jan", 0], ["Feb", 1], ["Mar", 2], ["Apr", 3], ["May", 4], ["Jun", 5],
+  ["Jul", 6], ["Aug", 7], ["Sep", 8], ["Oct", 9], ["Nov", 10], ["Dec", 11],
+]);
+const HTTP_DATE_DAYS = new Map([
+  ["Sun", 0], ["Sunday", 0], ["Mon", 1], ["Monday", 1], ["Tue", 2], ["Tuesday", 2],
+  ["Wed", 3], ["Wednesday", 3], ["Thu", 4], ["Thursday", 4], ["Fri", 5], ["Friday", 5],
+  ["Sat", 6], ["Saturday", 6],
+]);
+
+function parseStrictHttpDateMs(weekday, year, monthName, day, hour, minute, second) {
+  const month = HTTP_DATE_MONTHS.get(monthName);
+  const expectedDay = HTTP_DATE_DAYS.get(weekday);
+  if (month === undefined || expectedDay === undefined || hour > 23 || minute > 59 || second > 60) return null;
+  if (second === 60 && (hour !== 23 || minute !== 59)) return null;
+  const leapMs = second === 60 ? 1000 : 0;
+  const ms = Date.UTC(year, month, day, hour, minute, Math.min(second, 59));
+  const check = new Date(ms);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day ||
+      check.getUTCDay() !== expectedDay) {
+    return null;
+  }
+  return ms + leapMs;
+}
+
+export function parseRetryAfterSeconds(headerValue, nowMs = Date.now()) {
+  if (headerValue == null) return null;
+  const raw = String(headerValue).trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) {
+    const secs = Number(raw);
+    return Number.isSafeInteger(secs) ? secs : null;
+  }
+  const imf = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(raw);
+  const asc = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(raw);
+  const rfc850 = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(raw);
+  let dateMs = null;
+  if (imf) {
+    dateMs = parseStrictHttpDateMs(imf[1], Number(imf[4]), imf[3], Number(imf[2]), Number(imf[5]), Number(imf[6]), Number(imf[7]));
+  } else if (asc) {
+    dateMs = parseStrictHttpDateMs(asc[1], Number(asc[7]), asc[2], Number(asc[3].trim()), Number(asc[4]), Number(asc[5]), Number(asc[6]));
+  } else if (rfc850) {
+    const month = HTTP_DATE_MONTHS.get(rfc850[3]);
+    if (month === undefined) return null;
+    const day = Number(rfc850[2]);
+    const hour = Number(rfc850[5]);
+    const minute = Number(rfc850[6]);
+    const second = Number(rfc850[7]);
+    const limit = new Date(nowMs);
+    limit.setUTCFullYear(limit.getUTCFullYear() + 50);
+    const lastYear = limit.getUTCFullYear();
+    let year = lastYear - ((lastYear - Number(rfc850[4]) + 100) % 100);
+    const approxMs = Date.UTC(year, month, day, hour, minute, Math.min(second, 59)) + (second === 60 ? 1000 : 0);
+    if (approxMs > limit.getTime()) year -= 100;
+    dateMs = parseStrictHttpDateMs(rfc850[1], year, rfc850[3], day, hour, minute, second);
+  }
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.ceil((dateMs - nowMs) / 1000));
+  }
+  return null;
+}
+
+function getCachedValue(key) {
+  const hit = valueCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    valueCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setCachedValue(key, data, ttlMs) {
+  if (valueCache.size > 100) {
+    const oldest = valueCache.keys().next().value;
+    if (oldest) valueCache.delete(oldest);
+  }
+  valueCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+}
+
+export function buildCgConfig(env = {}) {
+  const apiKey = String(env?.COINGECKO_API_KEY || "").trim();
+  const rawTier = String(env?.COINGECKO_API_TIER || "").trim().toLowerCase();
   const tier = apiKey ? (rawTier === "demo" ? "demo" : "pro") : "public";
   if (tier === "pro") {
     return { tier, base: "https://pro-api.coingecko.com/api/v3", headers: { "x-cg-pro-api-key": apiKey } };
@@ -160,102 +202,230 @@ function buildCgConfig(env = {}) {
   return { tier: "public", base: "https://api.coingecko.com/api/v3", headers: {} };
 }
 
+export async function fetchCoinGeckoJson(url, headers = {}, { ttlMs = 60_000 } = {}) {
+  const host = new URL(url).hostname;
+  const tierTag = headers["x-cg-pro-api-key"] ? "pro" : headers["x-cg-demo-api-key"] ? "demo" : "pub";
+  const cacheKey = `${url}|${tierTag}`;
+
+  if (ttlMs > 0) {
+    const cached = getCachedValue(cacheKey);
+    if (cached !== null) return { data: cached, cached: true };
+  }
+
+  const now = Date.now();
+  const cooldownUntil = hostCooldownUntil.get(host) || 0;
+  if (cooldownUntil > now) {
+    const retryAfter = Math.max(1, Math.ceil((cooldownUntil - now) / 1000));
+    throw new UpstreamError(`CoinGecko rate-limit cooldown active for ${host} (${retryAfter}s remaining)`, {
+      status: 429,
+      retryAfter,
+      code: "COINGECKO_RATE_LIMITED",
+    });
+  }
+
+  let res;
+  try {
+    res = await fetch(url, {
+      redirect: "manual",
+      headers: { Accept: "application/json", "User-Agent": UA, ...headers },
+      signal: AbortSignal.timeout(8_500),
+    });
+  } catch (err) {
+    throw new UpstreamError(`CoinGecko network error (${host}): ${err?.message || err}`, {
+      status: 503,
+      code: "COINGECKO_RATES_UNAVAILABLE",
+    });
+  }
+
+  if (res.status >= 300 && res.status < 400) {
+    throw new UpstreamError(`CoinGecko returned unexpected HTTP redirect ${res.status} (${host})`, {
+      status: 502,
+      code: "COINGECKO_REDIRECT_BLOCKED",
+    });
+  }
+
+  if (res.status === 429 || res.status === 503) {
+    const receivedAt = Date.now();
+    const retryAfter = parseRetryAfterSeconds(res.headers?.get?.("Retry-After"), receivedAt) ?? (res.status === 429 ? 15 : 5);
+    hostCooldownUntil.set(host, Math.max(hostCooldownUntil.get(host) ?? 0, receivedAt + Math.min(retryAfter, 86_400) * 1000));
+    throw new UpstreamError(`CoinGecko HTTP ${res.status} (${host})`, {
+      status: res.status,
+      retryAfter,
+      code: res.status === 429 ? "COINGECKO_RATE_LIMITED" : "COINGECKO_RATES_UNAVAILABLE",
+    });
+  }
+
+  if (!res.ok) {
+    throw new UpstreamError(`CoinGecko HTTP ${res.status} (${host})`, {
+      status: 503,
+      code: "COINGECKO_RATES_UNAVAILABLE",
+    });
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new UpstreamError("CoinGecko returned invalid JSON", {
+      status: 503,
+      code: "COINGECKO_RATES_UNAVAILABLE",
+    });
+  }
+  if (!data || typeof data !== "object") {
+    throw new UpstreamError("CoinGecko returned malformed JSON payload", {
+      status: 503,
+      code: "COINGECKO_RATES_UNAVAILABLE",
+    });
+  }
+  if (ttlMs > 0) setCachedValue(cacheKey, data, ttlMs);
+  return { data, cached: false };
+}
+
 /**
- * Fetch live CoinGecko multi-currency prices for all 6 supported Solana tokens across 6 fiat currencies.
- * Falls back cleanly to last-known live snapshot or secondary open FX + live SOL oracle if public CF IP is rate-limited.
+ * Fetch 7-day historical market chart strictly from CoinGecko (`/coins/{id}/market_chart`).
+ * Fail-closed: NEVER fabricates synthetic flat `[1,1,1,1,1]` curves on upstream failure.
  */
-export async function getLiveMultiCurrencyRates(env = {}) {
-  if (cacheEntry && Date.now() < cacheEntry.expiresAt) {
-    return { ...cacheEntry.data, cached: true };
+export async function getToken7dFxHistory(coinId = "solana", vsCurrency = "usd", env = {}) {
+  const validCoinIds = new Set(Object.values(SUPPORTED_TOKENS).map((t) => t.coingeckoId));
+  const cid = String(coinId || "").trim().toLowerCase();
+  const vs = String(vsCurrency || "").trim().toLowerCase();
+  if (!validCoinIds.has(cid)) {
+    throw new UpstreamError(`Unsupported token coinId: ${cid}`, { status: 400, code: "INVALID_TOKEN" });
+  }
+  if (!SUPPORTED_CURRENCIES[vs.toUpperCase()]) {
+    throw new UpstreamError(`Unsupported fiat currency: ${vs}`, { status: 400, code: "INVALID_CURRENCY" });
   }
 
   const cfg = buildCgConfig(env);
-  const ids = Object.values(SUPPORTED_TOKENS).map((t) => t.coingeckoId).join(",");
-  const vs = Object.keys(SUPPORTED_CURRENCIES).map((c) => c.toLowerCase()).join(",");
-  const url = `${cfg.base}/simple/price?ids=${ids}&vs_currencies=${vs}&include_24hr_change=true`;
+  const path = `/coins/${encodeURIComponent(cid)}/market_chart?vs_currency=${encodeURIComponent(vs)}&days=7`;
+  const primaryUrl = `${cfg.base}${path}`;
+  const publicUrl = `https://api.coingecko.com/api/v3${path}`;
+
+  let raw;
+  let cached = false;
+  let source = cfg.tier === "pro" ? "coingecko-pro-market-chart" : cfg.tier === "demo" ? "coingecko-demo-market-chart" : "coingecko-public-market-chart";
 
   try {
-    const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": UA, ...cfg.headers },
-      signal: AbortSignal.timeout(8_500),
-    });
-    if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
-    const raw = await res.json();
-    const out = {
-      checkedAt: new Date().toISOString(),
-      source: cfg.tier === "pro" ? "coingecko-analyst-pro-v3" : cfg.tier === "demo" ? "coingecko-demo-v3" : "coingecko-public-v3",
-      cached: false,
-      prices: raw,
-      attribution: COINGECKO_ATTRIBUTION,
-    };
-    cacheEntry = { data: out, expiresAt: Date.now() + 180_000 };
-    return out;
+    const out = await fetchCoinGeckoJson(primaryUrl, cfg.headers, { ttlMs: 180_000 });
+    raw = out.data;
+    cached = out.cached;
   } catch (err) {
-    if (cacheEntry?.data) {
-      return { ...cacheEntry.data, cached: true, staleWarning: err.message };
+    if (cfg.tier === "pro" && err?.status !== 429) {
+      const out = await fetchCoinGeckoJson(publicUrl, {}, { ttlMs: 180_000 });
+      raw = out.data;
+      cached = out.cached;
+      source = "coingecko-public-market-chart";
+    } else {
+      throw new UpstreamError(`CoinGecko 7-day FX history unavailable: ${err.message}`, {
+        status: err?.status === 429 ? 429 : 503,
+        retryAfter: err?.retryAfter ?? null,
+        code: err?.status === 429 ? "COINGECKO_RATE_LIMITED" : "COINGECKO_CHART_UNAVAILABLE",
+      });
     }
-    // Secondary live rate source when unauthenticated shared egress hits HTTP 429:
-    // Fetches live USD FX rates (open.er-api.com) + live crypto mark prices (Hyperliquid) so UI never breaks!
-    const [fxRes, hlRes] = await Promise.all([
-      fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(7_000) }).then((r) => r.json()).catch(() => null),
-      fetch("https://api.hyperliquid.xyz/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "metaAndAssetCtxs" }),
-        signal: AbortSignal.timeout(7_000),
-      }).then((r) => r.json()).catch(() => null),
-    ]);
+  }
 
-    const fx = {
-      usd: 1,
-      vnd: Number(fxRes?.rates?.VND || 25400),
-      eur: Number(fxRes?.rates?.EUR || 0.92),
-      gbp: Number(fxRes?.rates?.GBP || 0.79),
-      jpy: Number(fxRes?.rates?.JPY || 152),
-      sgd: Number(fxRes?.rates?.SGD || 1.34),
-    };
+  const pts = (Array.isArray(raw?.prices) ? raw.prices : [])
+    .map((p) => (Array.isArray(p) ? parseObservedNumber(p[1]) : null))
+    .filter((n) => n !== null && n > 0);
 
-    const usdMap = { "usd-coin": 1.0, tether: 1.0, solana: 72.5, "jupiter-exchange-solana": 0.24, bonk: 0.000018, "pyth-network": 0.14 };
-    const chgMap = { "usd-coin": 0, tether: 0, solana: 0, "jupiter-exchange-solana": 0, bonk: 0, "pyth-network": 0 };
-    if (Array.isArray(hlRes) && hlRes.length >= 2) {
-      const symToId = { SOL: "solana", JUP: "jupiter-exchange-solana", PYTH: "pyth-network", KBONK: "bonk" };
-      const uni = hlRes[0]?.universe || [];
-      const ctxs = hlRes[1] || [];
-      for (let i = 0; i < uni.length; i++) {
-        const name = String(uni[i]?.name || "").toUpperCase();
-        const cid = symToId[name];
-        if (!cid) continue;
-        const mark = Number(ctxs[i]?.markPx || 0);
-        const prev = Number(ctxs[i]?.prevDayPx || mark);
-        if (mark > 0) {
-          usdMap[cid] = name === "KBONK" ? mark / 1000 : mark;
-          chgMap[cid] = prev > 0 ? Number((((mark - prev) / prev) * 100).toFixed(2)) : 0;
-        }
+  if (pts.length < 2) {
+    throw new UpstreamError("CoinGecko returned insufficient 7-day market_chart price points", {
+      status: 503,
+      code: "COINGECKO_CHART_UNAVAILABLE",
+    });
+  }
+
+  const sampled = [];
+  const step = Math.max(1, Math.floor(pts.length / 28));
+  for (let i = 0; i < pts.length; i += step) sampled.push(pts[i]);
+  if (sampled[sampled.length - 1] !== pts[pts.length - 1]) sampled.push(pts[pts.length - 1]);
+
+  const minPx = Math.min(...pts);
+  const maxPx = Math.max(...pts);
+  const firstPx = pts[0];
+  const lastPx = pts[pts.length - 1];
+  const swingPct = Number((((maxPx - minPx) / minPx) * 100).toFixed(2));
+  const change7dPct = Number((((lastPx - firstPx) / firstPx) * 100).toFixed(2));
+  const volatilityTier = swingPct < 1.5 ? "STABLE" : swingPct < 8 ? "MODERATE" : "HIGH";
+  const recommendation =
+    cid === "usd-coin" || cid === "tether"
+      ? `Stablecoin settlement — ${swingPct}% 7-day range in ${vs.toUpperCase()}.`
+      : volatilityTier === "HIGH"
+        ? `${cid.toUpperCase()} swung ${swingPct}% over 7 days — consider settling large group bills in USDC to avoid price drift.`
+        : `${cid.toUpperCase()} moved ${change7dPct >= 0 ? "+" : ""}${change7dPct}% over 7 days (${swingPct}% high-low range).`;
+
+  return {
+    coinId: cid,
+    vsCurrency: vs.toUpperCase(),
+    source,
+    cached,
+    pointCount: pts.length,
+    points: sampled,
+    minPx,
+    maxPx,
+    lastPx,
+    swingPct,
+    change7dPct,
+    volatilityTier,
+    recommendation,
+    ownershipDisclosure: OWNERSHIP_DISCLOSURE,
+    attribution: COINGECKO_ATTRIBUTION,
+  };
+}
+
+/**
+ * Fetch live CoinGecko multi-currency prices for all 6 supported Solana tokens across 6 fiat currencies.
+ * Strictly fail-closed: ZERO hardcoded fallback USD/FX prices.
+ */
+export async function getLiveMultiCurrencyRates(env = {}) {
+  const cfg = buildCgConfig(env);
+  const ids = Object.values(SUPPORTED_TOKENS).map((t) => t.coingeckoId).join(",");
+  const vs = Object.keys(SUPPORTED_CURRENCIES).map((c) => c.toLowerCase()).join(",");
+  const path = `/simple/price?ids=${ids}&vs_currencies=${vs}&include_24hr_change=true`;
+  const primaryUrl = `${cfg.base}${path}`;
+  const publicUrl = `https://api.coingecko.com/api/v3${path}`;
+
+  let raw;
+  let cached = false;
+  let source = cfg.tier === "pro" ? "coingecko-analyst-pro-v3" : cfg.tier === "demo" ? "coingecko-demo-v3" : "coingecko-public-v3";
+
+  try {
+    const out = await fetchCoinGeckoJson(primaryUrl, cfg.headers, { ttlMs: 120_000 });
+    raw = out.data;
+    cached = out.cached;
+  } catch (err) {
+    if (cfg.tier === "pro" && err?.status !== 429) {
+      const out = await fetchCoinGeckoJson(publicUrl, {}, { ttlMs: 120_000 });
+      raw = out.data;
+      cached = out.cached;
+      source = "coingecko-public-v3";
+    } else {
+      throw new UpstreamError(`Live CoinGecko FX rates unavailable: ${err.message}`, {
+        status: err?.status === 429 ? 429 : 503,
+        retryAfter: err?.retryAfter ?? null,
+        code: err?.status === 429 ? "COINGECKO_RATE_LIMITED" : "COINGECKO_RATES_UNAVAILABLE",
+      });
+    }
+  }
+
+  for (const { symbol, coingeckoId } of Object.values(SUPPORTED_TOKENS)) {
+    for (const currency of Object.keys(SUPPORTED_CURRENCIES)) {
+      const price = parseObservedNumber(raw?.[coingeckoId]?.[currency.toLowerCase()]);
+      if (!(price > 0)) {
+        throw new UpstreamError(`CoinGecko returned no positive price for ${symbol}/${currency}`, {
+          status: 503,
+          code: "COINGECKO_RATES_UNAVAILABLE",
+        });
       }
     }
-
-    const prices = {};
-    for (const cid of Object.keys(usdMap)) {
-      const u = usdMap[cid];
-      prices[cid] = {
-        usd: u,
-        vnd: Number((u * fx.vnd).toFixed(2)),
-        eur: Number((u * fx.eur).toFixed(6)),
-        gbp: Number((u * fx.gbp).toFixed(6)),
-        jpy: Number((u * fx.jpy).toFixed(4)),
-        sgd: Number((u * fx.sgd).toFixed(6)),
-        usd_24h_change: chgMap[cid],
-      };
-    }
-
-    const fallbackOut = {
-      checkedAt: new Date().toISOString(),
-      source: "live-fx-fallback (set COINGECKO_API_KEY for direct 500-RPM CoinGecko Analyst Pro)",
-      cached: false,
-      prices,
-      attribution: COINGECKO_ATTRIBUTION,
-    };
-    cacheEntry = { data: fallbackOut, expiresAt: Date.now() + 90_000 };
-    return fallbackOut;
   }
+
+  return {
+    checkedAt: new Date().toISOString(),
+    source,
+    cached,
+    prices: raw,
+    ownershipDisclosure: OWNERSHIP_DISCLOSURE,
+    attribution: COINGECKO_ATTRIBUTION,
+  };
 }
